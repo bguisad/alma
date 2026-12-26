@@ -589,6 +589,7 @@ func (rt *engine) defaultTheme() *Theme {
 // desktop's preferences.
 func (rt *engine) themeChanged() {
 	rt.darkKnown, rt.prefsKnown = false, false
+	rt.follow.quiet = false // alma patch
 	rt.redraw, rt.repaintDue = false, time.Time{}
 	rt.host.requestFrame()
 }
@@ -690,6 +691,7 @@ func (rt *engine) runFrame() {
 			break
 		}
 	}
+	zoomed := false // alma patch
 	if rt.zoomChanged {
 		// Zoomed in the last pass: laid out at the new size, and built
 		// at it in the next frame.
@@ -699,6 +701,7 @@ func (rt *engine) runFrame() {
 		rt.c.titleBar = rt.titleBar()
 		rt.painted = [3]float32{w, h, scale}
 		rt.host.requestFrame()
+		zoomed = true // alma patch
 	}
 	if rt.stats != nil {
 		rt.stats.passes = rt.pass + 1
@@ -764,9 +767,13 @@ func (rt *engine) runFrame() {
 	}
 	rt.announcements = rt.announcements[:0]
 	rt.next()
+	if zoomed { // alma patch: the frame asked for above is built anew
+		rt.follow.quiet = false
+	}
 	if len(rt.retried) > 0 || len(rt.keys) > 0 {
 		// The keys retried, and those waiting for an element that took
 		// one (routeKeys), route in a frame built anew, at once.
+		rt.follow.quiet = false // alma patch
 		rt.redraw, rt.repaintDue = false, time.Time{}
 		rt.host.requestFrame()
 	}

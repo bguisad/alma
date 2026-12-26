@@ -186,6 +186,7 @@ type Runtime struct {
 	screenStreams map[string]map[*ScreenStream]bool
 	parkedHolds   *ParkedHolds
 	coreHold      func(terminal string, cols, rows int) ScreenHold
+	coreWatch     func(terminal string, changed func()) screenWatch
 	// coreCLI is Herdr Core's command and the environment that points it at
 	// the core Alma talks to (machines.go); nil without Herdr Core.
 	coreCLI func() (bin string, env []string)
@@ -356,6 +357,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		route = cb.Source
 		r.CoreIds = NewHerdrCoreIds(cb.Client.Call, r.Hub.Redecorate)
 		r.coreHold = func(terminal string, cols, rows int) ScreenHold { return cb.Client.Hold(terminal, cols, rows, nil) }
+		r.coreWatch = func(terminal string, changed func()) screenWatch { return cb.Client.Watch(terminal, changed) }
 		r.coreCLI = func() (string, []string) {
 			exe, _ := os.Executable()
 			env := CoreEnv(os.Environ(), runtime.GOOS, exe)

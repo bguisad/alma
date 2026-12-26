@@ -2263,7 +2263,7 @@ final class AgentScreenFeed {
     private func follow(_ backend: any Backend, paneID: String) async -> FollowEnd {
         var c = URLComponents()
         c.path = "/ws/herdr/screen"
-        c.queryItems = [URLQueryItem(name: "pane", value: paneID)]
+        c.queryItems = [URLQueryItem(name: "patch", value: "1"), URLQueryItem(name: "pane", value: paneID)]
         guard let s = try? await backend.socket(path: c.string ?? c.path) else { return .unsupported }
         // The Mac sends the screen as soon as the socket opens. An Alma that
         // doesn't know the path may leave it open and silent.
@@ -2281,6 +2281,7 @@ final class AgentScreenFeed {
         // A socket that dropped gave the size back: ask again.
         if let asked { try? await s.send(text: Self.sizeMessage(asked)) }
         var seq = 0.0
+        var whole = ""
         for await m in s.messages {
             if Task.isCancelled { break }
             guard case .text(let t) = m, let j = JSONValue.parse(t) else { continue }
@@ -2289,9 +2290,17 @@ final class AgentScreenFeed {
                 heard.value = true
                 let n = j["seq"]?.double ?? seq + 1
                 guard n > seq else { continue }
+                // The rows that changed, on top of the screen before it; one
+                // that doesn't fit starts over.
+                if let patch = j["patch"]?.array {
+                    guard j["base"]?.double == seq, let t = ScreenPatch.text(patch, on: whole) else { return .dropped }
+                    whole = t
+                } else {
+                    whole = j["read"]?["text"]?.string ?? ""
+                }
                 seq = n
                 apply(cols: j["cols"]?.double, rows: j["rows"]?.double)
-                apply(j["read"]?["text"]?.string ?? "", cursor: TerminalCursor.from(j["cursor"] ?? j["read"]?["cursor"]))
+                apply(whole, cursor: TerminalCursor.from(j["cursor"] ?? j["read"]?["cursor"]))
                 applyModes(j["read"])
             case "closed":
                 return .gone

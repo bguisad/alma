@@ -300,6 +300,7 @@ func (rt *engine) rehover() {
 	}
 	rt.chain = old[:0]
 	if rt.watchHover(chain) {
+		rt.follow.quiet = false // alma patch
 		rt.redraw, rt.repaintDue = false, time.Time{}
 		rt.host.requestFrame()
 	}

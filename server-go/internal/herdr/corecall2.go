@@ -362,17 +362,10 @@ func (s *CoreSource) paneRead(p *jsonx.Object, pane string, timeout time.Duratio
 		if err != nil {
 			return nil, err
 		}
-		read.Set("text", drawn.Text)
 		if wantsCursor {
-			j := drawn.JSON()
-			for _, k := range []string{"cursor", "mouse"} {
-				if v := j.Val(k); v != nil {
-					read.Set(k, v)
-				}
-			}
-			if drawn.Alt {
-				read.Set("alt", true)
-			}
+			setScreen(read, drawn)
+		} else {
+			read.Set("text", drawn.Text)
 		}
 		return obj("read", read), nil
 	}

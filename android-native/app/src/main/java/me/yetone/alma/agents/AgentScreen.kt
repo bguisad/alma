@@ -2717,7 +2717,7 @@ class AgentScreenFeed {
     /** Follows the pushed screen until the socket closes. */
     private suspend fun follow(backend: Backend, paneID: String): FollowEnd {
         val s = try {
-            backend.socket("/ws/herdr/screen?pane=${queryEncode(paneID)}")
+            backend.socket("/ws/herdr/screen?patch=1&pane=${queryEncode(paneID)}")
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { return FollowEnd.Unsupported }
         // The Mac sends the screen as soon as the socket opens. An Alma that
         // doesn't know the path may leave it open and silent.
@@ -2737,10 +2737,9 @@ class AgentScreenFeed {
         // resize, and since when frames have been.
         var held: Job? = null
         var heldSince = 0L
-        fun show(read: JsonValue?, cursor: TerminalCursor?) {
+        fun show(read: JsonValue?, raw: String, cursor: TerminalCursor?) {
             held?.cancel()
             held = null
-            val raw = read?.get("text")?.string ?: ""
             val now = System.nanoTime()
             // The keyboard went up or down and the pane was resized: an
             // agent that clears its screen and draws it all again (agy) is
@@ -2766,6 +2765,7 @@ class AgentScreenFeed {
         }
         try {
             var seq = 0.0
+            var whole = ""
             for (m in s.messages) {
                 if (!coroutineContext.isActive) break
                 val t = (m as? SocketMessage.Text)?.text ?: continue
@@ -2775,9 +2775,15 @@ class AgentScreenFeed {
                         heard = true
                         val n = j["seq"]?.double ?: (seq + 1)
                         if (n <= seq) continue
+                        // The rows that changed, on top of the screen before
+                        // it; one that doesn't fit starts over.
+                        val patch = j["patch"]?.array
+                        whole = if (patch == null) j["read"]?.get("text")?.string ?: ""
+                        else (if (j["base"]?.double == seq) screenPatched(whole, patch) else null)
+                            ?: return FollowEnd.Dropped
                         seq = n
                         apply(j["cols"]?.double, j["rows"]?.double)
-                        show(j["read"], TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
+                        show(j["read"], whole, TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
                     }
                     "closed" -> return FollowEnd.Gone
                 }
