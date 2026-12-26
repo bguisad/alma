@@ -93,6 +93,7 @@ struct ThreadsView: View {
     /// The bar stands along the right edge (iPhone Duo's outer display).
     @State private var rail = false
     @State private var reordering = false
+    @State private var railNewTabs = HerdrNewTabState()
     @State private var creatingProject = false
     /// The project whose more folders are being edited.
     @State private var foldersOf: Workspace?
@@ -369,7 +370,11 @@ struct ThreadsView: View {
     private let refreshRoom: CGFloat = 36
 
     /// Tap: a new chat. Hold: a new chat in a project.
-    private var composeMenu: some View {
+    private var composeMenu: some View { composeMenu(titled: false) }
+
+    /// `titled` down a rail: folded into the system's "…", it goes by its
+    /// title (postmortem 643).
+    private func composeMenu(titled: Bool) -> some View {
         Menu {
             ForEach(projects) { ws in
                 Button { newChat(in: ws.id) } label: { Label { Text(ws.displayName) } icon: { MenuGlyph.folder } }
@@ -382,7 +387,11 @@ struct ThreadsView: View {
             .accessibilityIdentifier("threadsNewLead")
             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
         } label: {
-            Label("New Chat", systemImage: "square.and.pencil").labelStyle(.iconOnly)
+            if titled {
+                Label("New Chat", systemImage: "square.and.pencil")
+            } else {
+                Label("New Chat", systemImage: "square.and.pencil").labelStyle(.iconOnly)
+            }
         } primaryAction: {
             newChat(in: nil)
         }
@@ -1271,8 +1280,11 @@ struct ThreadsView: View {
                     }
                 }
                 .toolbar { duoLeading }
-                .navigationDestination(for: String.self) { page($0) }
+                .toolbar { herdrRailTools }
+                .navigationDestination(for: String.self) { page($0).toolbar { herdrRailTools } }
             }
+            // Here, not on the list: the sidebar may be put away.
+            .modifier(HerdrNewTabAlerts(state: railNewTabs))
         } else {
             NavigationStack(path: detailPath) {
                 Group {
@@ -1285,13 +1297,18 @@ struct ThreadsView: View {
                     }
                 }
                 .toolbar { duoLeading }
+                // The rail's order: of two toolbars the outer one's
+                // buttons come first, and New Chat stands under the gear
+                // here as it does with a chat open.
+                .toolbar { railTools }
                 .toolbar { emptyPageTools }
-                .navigationDestination(for: String.self) { page($0) }
+                .navigationDestination(for: String.self) { page($0).toolbar { railTools } }
             }
             .computerCover(item: held($desktop, onPage: true)) { desktop in
                 ComputerSheet(live: desktop) { self.desktop = nil }
             }
             .addMacSheet(held($addingMac, onPage: true))
+            .sheet(isPresented: held($creatingProject, onPage: true)) { newProjectSheet }
         }
     }
 
@@ -1387,8 +1404,17 @@ struct ThreadsView: View {
     /// menu up; the list keeps them in its gear menu until it slides away
     /// again (Discord: Axel Burks).
     private var toolsBeside: Bool {
-        narrowBar && path.isEmpty && !inAgents && (Self.folds ? !duo.collapsed && (!duo.sidebarShown || duo.layout.sideBySide) : true)
+        (narrowBar || listRaised) && path.isEmpty && !inAgents && (Self.folds ? !duo.collapsed && (!duo.sidebarShown || duo.layout.sideBySide) : true)
     }
+
+    /// A Duo opened out on its side, the list beside the page and the rail
+    /// down the right edge. The list's bar held one button, New Chat, over a
+    /// blank strip as tall as a row and a half, while the rail stood empty
+    /// between its buttons and the tabs. There New Chat goes down the rail,
+    /// and the list goes up into the strip. The same with a chat open, its
+    /// gear on the rail as well: a bar that came and went with the page
+    /// moved the whole list on every tap.
+    private var listRaised: Bool { duoTabs && !duo.collapsed && duo.layout == .wide }
 
     /// The list is out of sight, and a sheet hung off it wouldn't show: the
     /// page shows the computer and the pairing sheet instead.
@@ -1442,6 +1468,56 @@ struct ThreadsView: View {
         }
     }
 
+    /// What the raised list's bar had (listRaised), down the rail: New Chat,
+    /// and with a page open the gear, which an empty page has already.
+    /// New Chat is the last to fold when the rail runs short.
+    @ToolbarContentBuilder
+    private var railTools: some ToolbarContent {
+        if listRaised {
+            if !toolsBeside {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                        devicesMenu
+                    } label: {
+                        SettingsBarLabel()
+                    }
+                    .accessibilityLabel("Settings")
+                }
+            }
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { composeMenu(titled: true) }
+                    .visibilityPriority(.high)
+            } else {
+                ToolbarItem(placement: .topBarTrailing) { composeMenu(titled: true) }
+            }
+            #else
+            ToolbarItem(placement: .topBarTrailing) { composeMenu(titled: true) }
+            #endif
+        }
+    }
+
+    /// herdr's New Tab, down the rail for the same reason (listRaised). The
+    /// list's More is beside its heading: an open agent has a More of its
+    /// own on the rail, and two alike would say nothing of which is which.
+    @ToolbarContentBuilder
+    private var herdrRailTools: some ToolbarContent {
+        if listRaised {
+            ToolbarItem(placement: .topBarTrailing) { HerdrRailNewTab(state: railNewTabs) }
+            if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+        }
+    }
+
+    private var devicesMenu: some View {
+        Menu {
+            MacSwitcherItems { addingMac = true }
+        } label: {
+            Label(app.switcherTitle ?? String(localized: "Devices"), systemImage: "desktopcomputer")
+        }
+    }
+
     /// On a Duo the page's way back to the list, or the sidebar button.
     @ToolbarContentBuilder
     private var duoLeading: some ToolbarContent {
@@ -1465,6 +1541,7 @@ struct ThreadsView: View {
         NavigationStack(path: agentsListPath) {
             AgentsHomeView(isActive: active)
                 .environment(\.agentSidebarSelection, agentSelection)
+                .environment(\.herdrRailNewTab, listRaised ? railNewTabs : nil)
                 // No Alma | herdr | Remote Desktop tabs up here: the title
                 // already names the side, and the bar (down a Duo's rail)
                 // holds the way back to the chats. Tabs under the title said
@@ -1622,7 +1699,8 @@ struct ThreadsView: View {
         .toolbar {
             // With no chat open the gear menu's tools are on the empty page
             // (emptyPageTools), and the split view's own sidebar button stays.
-            if narrowBar, !toolsBeside {
+            // Raised, the list has no bar at all (railTools).
+            if narrowBar, !toolsBeside, !listRaised {
                 // Settings, the computer and hiding the list share one
                 // menu, the sidebar button steps out (below), so the Agents
                 // and new-chat buttons keep their place in the bar: at 260
@@ -1630,11 +1708,7 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-                        Menu {
-                            MacSwitcherItems { addingMac = true }
-                        } label: {
-                            Label(app.switcherTitle ?? String(localized: "Devices"), systemImage: "desktopcomputer")
-                        }
+                        devicesMenu
                         if app.hasScreen() {
                             Button {
                                 Haptics.selection()
@@ -1654,7 +1728,7 @@ struct ThreadsView: View {
                     }
                     .accessibilityLabel("Settings")
                 }
-            } else if rail, !narrowBar {
+            } else if rail, !narrowBar, !listRaised {
                 // With the bar stood up along the right edge, a leading
                 // button stays alone up top while the rest go down the
                 // side: all of them go to the side. The computer goes
@@ -1676,7 +1750,7 @@ struct ThreadsView: View {
                         .disabled(!app.status.isOnline)
                     }
                 }
-            } else if split, !narrowBar {
+            } else if split, !narrowBar, !listRaised {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { SettingsBarLabel() }
                         .accessibilityLabel("Settings")
@@ -1737,7 +1811,7 @@ struct ThreadsView: View {
                     .accessibilityLabel("Agents")
                 }
             }
-            if !bottomBar, !sidebarLike {
+            if !bottomBar, !sidebarLike, !listRaised {
                 ToolbarItem(placement: .topBarTrailing) { composeMenu }
             }
         }
@@ -1745,7 +1819,7 @@ struct ThreadsView: View {
         // Over Alma's home the header is the page's own (listHeader): the
         // bar's items, moved by iOS in a layer of their own, came in half a
         // beat behind the page on every swipe.
-        .toolbar(headerInPage ? .hidden : .automatic, for: .navigationBar)
+        .toolbar(headerInPage || listRaised ? .hidden : .automatic, for: .navigationBar)
         // …and a hidden bar takes the edge swipe back with it: keep it.
         .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
         .modifier(BottomBarSearch(on: bottomBar && !sidebarLike, query: $query, compose: composeMenu))
@@ -1837,10 +1911,7 @@ struct ThreadsView: View {
             CreateRoomSheet(preselect: r.botId) { tid in app.requestedThreadId = tid }
         }
         .addMacSheet(held($addingMac, onPage: false))
-        .sheet(isPresented: $creatingProject) {
-            // The new project opens as a new chat in it, and shows in the list.
-            NewProjectSheet { ws in newChat(in: ws.id) }
-        }
+        .sheet(isPresented: held($creatingProject, onPage: false)) { newProjectSheet }
         .sheet(item: $foldersOf) { ws in
             // A project on another host: its folders are typed, as the
             // phone can only walk this computer's.
@@ -1850,6 +1921,9 @@ struct ThreadsView: View {
         }
         .renameThreadSheet($rename)
     }
+
+    /// The new project opens as a new chat in it, and shows in the list.
+    private var newProjectSheet: some View { NewProjectSheet { ws in newChat(in: ws.id) } }
 
     private var personalOnTop: Bool { personalEntryShown && !searching }
 

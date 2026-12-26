@@ -61,6 +61,110 @@ final class DuoOpenTabsUITests: XCTestCase {
         XCTAssertTrue(tabShown(app, "herdr"), "the tabs went away")
     }
 
+    /// The list's bar held New Chat alone, a blank strip over the list. On
+    /// the page's side now (a Duo's rail), and the list doesn't move as a
+    /// chat opens; with the list put away New Chat is still there.
+    func testOnItsSideNewChatIsThePagesAndTheListStaysPut() throws {
+        let app = launch(wide: true)
+        let titles = app.buttons["threadsLayout.gtd"].firstMatch
+        XCTAssertTrue(titles.waitForExistence(timeout: 30), "no list")
+        sleep(2)
+        shot("duo-raised-empty")
+        let news = app.buttons.matching(identifier: "threadsNewChat").allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        XCTAssertEqual(news.count, 1, "New Chat stands \(news.count) times")
+        let new = try XCTUnwrap(news.first)
+        XCTAssertGreaterThan(new.frame.minX, 320, "New Chat is still over the list: \(new.frame)")
+        let before = titles.frame
+        // Down the rail: the gear, then New Chat, with a chat open or not.
+        let bare = try XCTUnwrap(hittable(app, "Settings"), "no Settings on the empty page")
+        XCTAssertGreaterThan(new.frame.minX, bare.frame.minX, "New Chat stands before the gear on the empty page")
+        new.tap()
+        sleep(2)
+        shot("duo-raised-new-chat")
+        XCTAssertEqual(titles.frame.minY, before.minY, accuracy: 0.5, "the list moved as a chat opened")
+        let again = app.buttons["threadsNewChat"].firstMatch
+        XCTAssertTrue(again.exists && again.isHittable, "no New Chat with a chat open")
+
+        // The gear's menu with a chat open: Settings and the devices.
+        let gear = try XCTUnwrap(hittable(app, "Settings"), "no Settings with a chat open")
+        XCTAssertGreaterThan(gear.frame.minX, 320, "Settings is over the list: \(gear.frame)")
+        XCTAssertGreaterThan(again.frame.minX, gear.frame.minX, "New Chat stands before the gear with a chat open")
+        gear.tap()
+        sleep(1)
+        shot("duo-raised-gear")
+        let settings = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Settings'")).allElementsBoundByIndex.last { $0.isHittable })
+        settings.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.textSize"].waitForExistence(timeout: 10)
+            || app.navigationBars["Settings"].waitForExistence(timeout: 2), "Settings didn't open")
+    }
+
+    func testNewProjectOpensWithTheListPutAway() throws {
+        let app = launch(wide: true)
+        let hide = app.buttons["Hide Sidebar"].firstMatch
+        XCTAssertTrue(hide.waitForExistence(timeout: 30), "no sidebar button")
+        sleep(2)
+        hide.tap()
+        sleep(1)
+        let new = app.buttons["threadsNewChat"].firstMatch
+        XCTAssertTrue(new.exists && new.isHittable, "no New Chat with the list put away")
+        shot("duo-raised-no-list")
+        new.press(forDuration: 1)
+        let project = app.buttons["New Project…"].firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 5), "no New Project in the menu")
+        project.tap()
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 10), "the sheet didn't open")
+        shot("duo-raised-new-project")
+    }
+
+    /// herdr's list the same: New Tab on the page's side, More beside the
+    /// heading, no bar over it but while its chats are put in order.
+    func testOnItsSideHerdrsNewTabIsThePages() throws {
+        let app = launch(wide: true)
+        XCTAssertTrue(app.sideTab("herdr").waitForExistence(timeout: 30), "no herdr tab on the rail")
+        sleep(2)
+        app.sideTab("herdr").tap()
+        let new = app.buttons["herdrNewTab"].firstMatch, more = app.buttons["herdrMore"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 10), "no New Tab")
+        sleep(2)
+        shot("duo-raised-herdr")
+        XCTAssertEqual(app.buttons.matching(identifier: "herdrNewTab").count, 1, "New Tab stands twice")
+        XCTAssertGreaterThan(new.frame.minX, 320, "New Tab is still over the list: \(new.frame)")
+        XCTAssertTrue(more.isHittable, "no More")
+        XCTAssertLessThan(more.frame.maxX, 320, "More left the list: \(more.frame)")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Settings redesign'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no agents")
+        let before = (more: more.frame, row: row.frame)
+
+        row.tap()
+        sleep(2)
+        shot("duo-raised-herdr-agent")
+        XCTAssertEqual(more.frame.minY, before.more.minY, accuracy: 0.5, "the list moved as an agent opened")
+        XCTAssertTrue(new.exists && new.isHittable, "no New Tab with an agent open")
+        XCTAssertGreaterThan(new.frame.minX, 320, "New Tab went over the list: \(new.frame)")
+
+        more.tap()
+        let reorder = app.buttons["Reorder Chats"].firstMatch
+        XCTAssertTrue(reorder.waitForExistence(timeout: 5), "More didn't open")
+        shot("duo-raised-herdr-more")
+        reorder.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5) && done.isHittable, "no Done while reordering")
+        shot("duo-raised-herdr-reorder")
+        done.tap()
+        sleep(1)
+        XCTAssertFalse(done.exists && done.isHittable, "Done stayed")
+        XCTAssertEqual(more.frame.minY, before.more.minY, accuracy: 0.5, "the bar stayed after reordering")
+
+        // The list put away: New Tab still there, its menu too.
+        try XCTUnwrap(hittable(app, "Hide Sidebar"), "no sidebar button").tap()
+        sleep(1)
+        XCTAssertTrue(new.exists && new.isHittable, "no New Tab with the list put away")
+        new.tap()
+        let claude = app.buttons["Claude Code"].firstMatch
+        XCTAssertTrue(claude.waitForExistence(timeout: 5) || app.buttons["Terminal"].firstMatch.exists, "New Tab's menu is empty")
+        shot("duo-raised-herdr-no-list")
+    }
+
     func testUprightNoTabsOverThePage() throws {
         let app = launch(wide: false)
         let show = app.buttons["Show Sidebar"].firstMatch

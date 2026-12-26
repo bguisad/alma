@@ -97,6 +97,8 @@ private struct PanePage: View {
 extension EnvironmentValues {
     /// On an iPad the list is the sidebar, and this the page open beside it.
     @Entry var agentSidebarSelection: Binding<String?>?
+    /// herdr's New Tab stands on the page's rail, its list without a bar.
+    @Entry var herdrRailNewTab: HerdrNewTabState?
     /// The paired computer an agent page belongs to; nil for the one on
     /// screen. Its ids are that computer's own.
     @Entry var herdrComputer: String?
@@ -137,6 +139,21 @@ private struct AgentsStandaloneChrome<TitleMenu: View, PageHeader: View, SwitchB
                             .padding(.bottom, 6)
                     }
                 }
+        } else {
+            content
+        }
+    }
+}
+
+/// A sidebar's list without its bar. Only a sidebar's: a phone's page says
+/// itself whether it has one (HeaderInPage), and the last word wins.
+private struct RaisedList: ViewModifier {
+    let sidebar: Bool
+    let raised: Bool
+
+    func body(content: Content) -> some View {
+        if sidebar {
+            content.toolbar(raised ? .hidden : .automatic, for: .navigationBar)
         } else {
             content
         }
@@ -341,11 +358,18 @@ struct AgentsHomeView: View {
     @State private var merging: PRTarget?
     /// The move of every chat of a computer that waits for a yes.
     @State private var movingAll: MoveAllAsk?
-    /// The workspace a new Claude tab is starting in.
-    @State private var starting: String?
-    @State private var startError: String?
+    /// The workspace a new tab is starting in.
+    private var starting: String? { newTabs.starting }
     @State private var archiveError: String?
-    @State private var worktreeError: String?
+    @State private var ownNewTabs = HerdrNewTabState()
+    /// The page's, while New Tab is down its rail (`raised`).
+    @Environment(\.herdrRailNewTab) private var railNewTabs
+    private var newTabs: HerdrNewTabState { railNewTabs ?? ownNewTabs }
+    /// A Duo opened out on its side: the list has no bar of its own and
+    /// starts at the top of its column (ThreadsView.listRaised). New Tab is
+    /// down the page's rail, More beside the heading. Reordering has the bar
+    /// back for its Done, which has to stay in sight as the list scrolls.
+    private var raised: Bool { railNewTabs != nil && heading && !editMode.isEditing }
     /// Hand off… from a row's menu, as from the chat's More (docs/lead.md).
     /// Kept after the sheet goes: its dismissal opens the new conversation
     /// on this chat's computer.
@@ -619,8 +643,8 @@ struct AgentsHomeView: View {
         ]
         let shown: [AnyHashable?] = [
             needsYouAll, trayGone, scrollTarget, searchFocus, contentHits, contentSearching, query, clock,
-            pin?.tab, pin?.working, kidsOpen, starting, startError, archiveError, worktreeError, toast?.id,
-            sideSearchShown, sideSearchFocused, editMode.isEditing, headingGone, rail,
+            pin?.tab, pin?.working, kidsOpen, starting, archiveError, toast?.id,
+            sideSearchShown, sideSearchFocused, editMode.isEditing, headingGone, rail, raised,
             headerWidth, listCellX, listContentX, legionSquads,
         ]
         let sheets: [AnyHashable?] = [
@@ -776,7 +800,7 @@ struct AgentsHomeView: View {
                         newTabButton(snapshot, glyph: "square.and.pencil", system: true)
                             .task { await fleet?.loadAgents() }
                     }
-                } else {
+                } else if !raised {
                     if inTabs, let sideSettings {
                         ToolbarItem(placement: .topBarLeading) {
                             Button { sideSettings() } label: { SettingsBarLabel() }
@@ -796,6 +820,7 @@ struct AgentsHomeView: View {
                 }
             }
         }
+        .modifier(RaisedList(sidebar: sidebarSelection != nil, raised: raised))
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .pageSheet(isPresented: $gamesShown, size: .tall) { BubbleWrapSheet() }
         .computerCover(item: $desktop) { desktop in
@@ -921,7 +946,8 @@ struct AgentsHomeView: View {
                 }
             }
         }
-        .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, renamingSpace: $renamingSpace, closingSpace: $closingSpace, startError: $startError))
+        .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, renamingSpace: $renamingSpace, closingSpace: $closingSpace))
+        .modifier(HerdrNewTabAlerts(state: ownNewTabs))
         .modifier(PRMergeDialog(agents: agents?.primary?.model, merging: $merging))
         .modifier(MoveAllDialog(ask: $movingAll, move: moveAll))
         .leadHandOff(context: handOff, isPresented: $handOffShown)
@@ -929,11 +955,6 @@ struct AgentsHomeView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(archiveError ?? "")
-        }
-        .alert("Couldn't change the worktree setting", isPresented: Binding(get: { worktreeError != nil }, set: { if !$0 { worktreeError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(worktreeError ?? "")
         }
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { tab in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
@@ -1015,6 +1036,13 @@ struct AgentsHomeView: View {
                     if heading {
                         RouteHeading(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark") {
                             spaceMenu(snapshot)
+                        }
+                        .padding(.trailing, raised ? 44 : 0)
+                        // Over the heading, not beside it: 44pt tall, it
+                        // would push the list back down.
+                        .overlay(alignment: .trailing) {
+                            // Its dots stand over the sections' chevrons.
+                            if raised { moreButton(snapshot, fleet, inHeader: true).offset(x: 32) }
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
@@ -2776,91 +2804,14 @@ struct AgentsHomeView: View {
                 .frame(width: inHeader ? 44 : nil, height: inHeader ? 44 : nil)
         } else {
             BarMenu(label: String(localized: "New Tab"), symbol: glyph, identifier: "herdrNewTab", inHeader: inHeader, system: system || rail) {
-                newTabItems(snapshot)
+                newTab(snapshot).items()
             }
             .disabled(snapshot.workspaces.isEmpty)
         }
     }
 
-    private func newTabItems(_ snapshot: HerdrSnapshot) -> [AttachMenuItem] {
-        guard let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) else {
-            var rows = (fleet?.startable ?? AgentKind.allCases).map { agent in
-                AttachMenuItem(title: agent.title, icon: agent.menuUIImage,
-                               children: spaceItems(snapshot, title: String(localized: "Start \(agent.title) in")) { start(agent, in: $0, snapshot: snapshot) })
-            }
-            if !rows.isEmpty { rows[0].groupTitle = String(localized: "New Tab") }
-            rows.append(AttachMenuItem(title: String(localized: "Terminal"), image: "terminal", startsGroup: true,
-                                       children: spaceItems(snapshot, title: String(localized: "Open Terminal in")) { start(nil, in: $0, snapshot: snapshot) }))
-            return rows
-        }
-        var rows = (fleet?.startable(in: ws.id) ?? AgentKind.allCases).map { agent in
-            AttachMenuItem(title: agent.title, icon: agent.menuUIImage) { start(agent, in: ws, snapshot: snapshot) }
-        }
-        if !rows.isEmpty {
-            rows[0].groupTitle = String(localized: "New Tab in \(ws.label)") + ((fleet?.machine(of: ws, in: snapshot) ?? ws.machine).map { " · \($0)" } ?? "")
-        }
-        rows.append(AttachMenuItem(title: String(localized: "Terminal"), image: "terminal", startsGroup: true) { start(nil, in: ws, snapshot: snapshot) })
-        // In a git repository: each new chat in a worktree of its
-        // own, remembered for the workspace by its computer.
-        if ws.gitRepo {
-            rows.append(AttachMenuItem(title: String(localized: "Worktree"), image: "arrow.triangle.branch", startsGroup: true, checked: ws.worktree.on) {
-                setWorktree(ws, on: !ws.worktree.on)
-            })
-        }
-        return rows
-    }
-
-    /// The spaces a new tab can go in: one section under the title, or with
-    /// several computers listed, a section per computer under its name
-    /// (an offline one's left out: nothing can start there).
-    private func spaceItems(_ snapshot: HerdrSnapshot, title: String, start: @escaping (HerdrWorkspace) -> Void) -> [AttachMenuItem] {
-        func section(_ title: String, _ spaces: [HerdrWorkspace], many: Bool) -> [AttachMenuItem] {
-            spaces.enumerated().map { i, ws in
-                AttachMenuItem(title: many ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title), icon: MenuGlyph.folderImage,
-                               startsGroup: i == 0, groupTitle: i == 0 ? title : nil) { start(ws) }
-            }
-        }
-        guard let agents = fleet, agents.many else { return section(title, snapshot.workspaces, many: false) }
-        return agents.members.filter { $0.model.connected && $0.model.herdrOnline }.flatMap { m in
-            section(m.title, snapshot.workspaces.filter { HerdrScope.split($0.id).scope == m.scope }, many: true)
-        }
-    }
-
-    /// Turns the workspace's worktree on or off; the switch moves at once.
-    private func setWorktree(_ ws: HerdrWorkspace, on: Bool) {
-        guard let fleet else { return }
-        Haptics.selection()
-        Task {
-            do { try await fleet.setWorktree(ws, on: on) } catch { worktreeError = error.localizedDescription }
-        }
-    }
-
-    /// Starts the agent (nil: a plain terminal) in a new tab, in the
-    /// workspace's configured folder (falling back to its first tab's pane
-    /// cwd if absent), then opens it as soon as the Mac reports the pane. A
-    /// chat agent's page opens at once, ready to type, with its model and
-    /// level to pick; the tab is made (in a worktree of its own where the
-    /// workspace says so) when the first message goes (WorktreeCreatingView).
-    private func start(_ agent: AgentKind?, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
-        guard let agents = fleet, starting == nil else { return }
-        let cwd = snapshot.workspaceFolder(for: ws)
-        Haptics.impact(.light)
-        if ws.worktreeOn || agent?.hasChat == true {
-            let failed = $startError
-            Self.openCreating(agent, in: ws, cwd: cwd, agents: agents, app: app) { failed.wrappedValue = $0 }
-            return
-        }
-        starting = ws.id
-        Task {
-            defer { starting = nil }
-            do {
-                if let pane = try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent) {
-                    app.requestedThreadId = AgentRoute.pane(pane)
-                }
-            } catch {
-                startError = error.localizedDescription
-            }
-        }
+    private func newTab(_ snapshot: HerdrSnapshot) -> HerdrNewTab {
+        HerdrNewTab(app: app, fleet: { fleet }, snapshot: snapshot, workspace: current(snapshot), state: newTabs)
     }
 
     /// A new tab whose page opens before the tab is made: chat-capable
@@ -3212,23 +3163,17 @@ private struct RenameTabSheet: View {
     }
 }
 
-/// The rename, close and start-failure dialogs of the agents list, for a
-/// tab or, from a workspace's menu, the workspace.
+/// The rename and close dialogs of the agents list, for a tab or, from a
+/// workspace's menu, the workspace.
 private struct TabDialogs: ViewModifier {
     let agents: AgentFleet?
     @Binding var renaming: HerdrTab?
     @Binding var closing: HerdrTab?
     @Binding var renamingSpace: HerdrWorkspace?
     @Binding var closingSpace: HerdrWorkspace?
-    @Binding var startError: String?
 
     func body(content: Content) -> some View {
         content
-            .alert("Couldn't start the agent", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(startError ?? "")
-            }
             // A sheet, not an alert: iOS 26 lays an alert's text field out
             // wider than the alert, and an alert has no room for the titles
             // the tab's agents gave their sessions.
