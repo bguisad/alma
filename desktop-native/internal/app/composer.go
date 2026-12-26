@@ -179,7 +179,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.cmpAttachments(c, p, key)
 		// pk_stage.go: staged element picks
 		a.pkChips(c, p, key)
-		w4Grip := !expanded && a.w4ComposerGrip(c, p, key) // w4_grip.go: the h-1.5 resize handle
+		w4Grip := !expanded && a.w4ComposerGrip(c, p, key, form, formR) // w4_grip.go: the h-1.5 resize handle
 		var ta ui.Element
 		cmpSvc := c.Services() // the paste's clipboard (z5)
 		taBox := ui.Box(c.Key("cmp-ta")).FillWidth()
