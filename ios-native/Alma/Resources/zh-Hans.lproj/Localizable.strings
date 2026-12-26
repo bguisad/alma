@@ -566,6 +566,7 @@
 "Show keys" = "显示按键";
 "Show recent only" = "只显示最近的";
 "Show rendered" = "显示渲染效果";
+"Show page" = "显示网页";
 "Show screen" = "显示屏幕";
 "Show source" = "显示源码";
 "Showing the newest %lld of %lld." = "显示最新的 %1$lld 条，共 %2$lld 条。";

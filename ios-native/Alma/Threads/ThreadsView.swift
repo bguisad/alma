@@ -1430,12 +1430,12 @@ struct ThreadsView: View {
                         Haptics.selection()
                         desktop = ScreenLiveModel(app: app)
                     } label: {
-                        Image(systemName: "display")
+                        Label("Control Computer", systemImage: "display")
                     }
                     .accessibilityLabel("Control Computer")
                     .disabled(!app.status.isOnline)
                 }
-                Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                Button { showSettings = true } label: { SettingsBarLabel() }
                     .accessibilityLabel("Settings")
                     .accessibilityIdentifier("threadsSettings")
             }
@@ -1447,12 +1447,12 @@ struct ThreadsView: View {
     private var duoLeading: some ToolbarContent {
         if Self.folds, duo.collapsed {
             ToolbarItem(placement: .topBarLeading) {
-                Button { duoBack() } label: { Image(systemName: "chevron.backward") }
+                Button { duoBack() } label: { Label("Back", systemImage: "chevron.backward") }
                     .accessibilityLabel("Back")
             }
         } else if Self.folds, duo.layout != .book {
             ToolbarItem(placement: .topBarLeading) {
-                Button { DuoHomeController.current?.toggleSidebar() } label: { Image(systemName: "sidebar.left") }
+                Button { DuoHomeController.current?.toggleSidebar() } label: { Label(duo.sidebarShown ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left") }
                     .accessibilityLabel(duo.sidebarShown ? "Hide Sidebar" : "Show Sidebar")
             }
         }
@@ -1650,7 +1650,7 @@ struct ThreadsView: View {
                             Label("Hide Sidebar", systemImage: "sidebar.left")
                         }
                     } label: {
-                        Image(systemName: "gearshape").desktopUpdateDot()
+                        SettingsBarLabel()
                     }
                     .accessibilityLabel("Settings")
                 }
@@ -1663,14 +1663,14 @@ struct ThreadsView: View {
                 // No device button: the title up top is the switcher, and
                 // a "desktopcomputer" over a "display" read as one icon twice.
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                    Button { showSettings = true } label: { SettingsBarLabel() }
                     // Down the rail the computer is the tab bar's Remote Desktop.
                     if !duoTabs, app.hasScreen() {
                         Button {
                             Haptics.selection()
                             desktop = ScreenLiveModel(app: app)
                         } label: {
-                            Image(systemName: "display")
+                            Label("Control Computer", systemImage: "display")
                         }
                         .accessibilityLabel("Control Computer")
                         .disabled(!app.status.isOnline)
@@ -1678,7 +1678,7 @@ struct ThreadsView: View {
                 }
             } else if split, !narrowBar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                    Button { showSettings = true } label: { SettingsBarLabel() }
                         .accessibilityLabel("Settings")
                         .accessibilityIdentifier("threadsSettings")
                 }
@@ -1692,7 +1692,7 @@ struct ThreadsView: View {
                 // centre, and the road glyph showed on the screen icon
                 // and again beside the title.
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                    Button { showSettings = true } label: { SettingsBarLabel() }
                         .accessibilityLabel("Settings")
                         .accessibilityIdentifier("threadsSettings")
                 }
@@ -1702,7 +1702,7 @@ struct ThreadsView: View {
                             Haptics.selection()
                             desktop = ScreenLiveModel(app: app)
                         } label: {
-                            Image(systemName: "display")
+                            Label("Control Computer", systemImage: "display")
                         }
                         .accessibilityLabel("Control Computer")
                         .disabled(!app.status.isOnline)

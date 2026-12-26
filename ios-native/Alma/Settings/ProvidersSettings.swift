@@ -233,7 +233,7 @@ struct ProvidersSettings: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { adding = true } label: { Image(systemName: "plus") }
+                Button { adding = true } label: { Label("Add Provider", systemImage: "plus") }
                     .accessibilityLabel("Add Provider")
                     .disabled(providers == nil || !app.status.isOnline)
             }

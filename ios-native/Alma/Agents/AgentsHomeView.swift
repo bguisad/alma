@@ -779,7 +779,7 @@ struct AgentsHomeView: View {
                 } else {
                     if inTabs, let sideSettings {
                         ToolbarItem(placement: .topBarLeading) {
-                            Button { sideSettings() } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                            Button { sideSettings() } label: { SettingsBarLabel() }
                                 .accessibilityLabel("Settings")
                                 .accessibilityIdentifier("threadsSettings")
                         }

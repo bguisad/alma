@@ -99,7 +99,7 @@ struct ComputerFolderPage: View {
                     newName = ""
                     naming = true
                 } label: {
-                    Image(systemName: "folder.badge.plus")
+                    Label("New Folder", systemImage: "folder.badge.plus")
                 }
                 .accessibilityLabel("New Folder")
                 .disabled(listing == nil || listing?.drives == true || making)
@@ -112,7 +112,7 @@ struct ComputerFolderPage: View {
                     Button { onHome() } label: { Label("Home", systemImage: "house") }
                     Toggle(isOn: $showHidden) { Label("Show Hidden Folders", systemImage: "eye") }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Label("Options", systemImage: "ellipsis")
                 }
                 .accessibilityLabel("Options")
             }

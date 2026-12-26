@@ -170,7 +170,10 @@ struct PersonalHomeView: View {
         .toolbar(rail ? .visible : .hidden, for: .navigationBar)
         .toolbar {
             if rail {
-                // One group, one pane of glass down the rail.
+                // One group, one pane of glass down the rail. It has room
+                // for four or five of the six; the system folds the rest
+                // into its "…", which leaves out a button without a title:
+                // each of these is a Label (postmortem/643).
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     railButton(.chat, "Chat", symbol: "bubble.left.and.bubble.right")
                     railButton(.today, LocalizedStringKey(PersonalTab.todayTitle), symbol: "sun.max")
@@ -179,11 +182,11 @@ struct PersonalHomeView: View {
                         Haptics.selection()
                         showBots = true
                     } label: {
-                        Image(systemName: "person.2")
+                        Label("Bots & Rooms", systemImage: "person.2")
                     }
                     .accessibilityLabel("Bots & Rooms")
                     runsButton
-                    Button(action: onMemory) { Image(systemName: "person") }
+                    Button(action: onMemory) { Label("About you", systemImage: "person") }
                         .accessibilityLabel("About you")
                 }
             }
@@ -474,7 +477,7 @@ struct PersonalHomeView: View {
             Haptics.selection()
             withAnimation(Motion.snappy) { tab = t }
         } label: {
-            Image(systemName: tab == t ? symbol + ".fill" : symbol)
+            Label(label, systemImage: tab == t ? symbol + ".fill" : symbol)
         }
         .accessibilityLabel(label)
         .accessibilityAddTraits(tab == t ? .isSelected : [])
@@ -701,7 +704,8 @@ private struct PersonalRunsButton: View {
                 Haptics.selection()
                 show = true
             } label: {
-                PersonalRunsGlyph.image(tasks, scheme: colorScheme)
+                // Titled, for the rail's "…".
+                Label { Text("Running tasks") } icon: { PersonalRunsGlyph.image(tasks, scheme: colorScheme) }
             }
             .accessibilityLabel("Running tasks")
             .accessibilityValue(active.isEmpty ? Text("None") : Text("\(active.count) in progress"))

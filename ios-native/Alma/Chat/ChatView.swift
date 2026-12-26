@@ -1007,7 +1007,7 @@ struct ChatView: View {
                             Haptics.selection()
                             showSubagents = true
                         } label: {
-                            Image(systemName: "person.2")
+                            Label("Subagents", systemImage: "person.2")
                         }
                         .accessibilityLabel("Subagents")
                     }
@@ -1018,13 +1018,17 @@ struct ChatView: View {
                             Haptics.selection()
                             showWorkspace = true
                         } label: {
-                            Image(systemName: "folder")
-                                .overlay(alignment: .topTrailing) {
-                                    // A quiet dot once this chat has written files.
-                                    if model.workspace.hasChanges {
-                                        Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                            Label {
+                                Text("Workspace")
+                            } icon: {
+                                Image(systemName: "folder")
+                                    .overlay(alignment: .topTrailing) {
+                                        // A quiet dot once this chat has written files.
+                                        if model.workspace.hasChanges {
+                                            Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                                        }
                                     }
-                                }
+                            }
                         }
                         .accessibilityLabel("Workspace")
                     }

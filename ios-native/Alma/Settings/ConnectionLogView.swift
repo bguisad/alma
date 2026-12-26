@@ -88,7 +88,7 @@ struct ConnectionLogView: View {
                         Label("Share as File", systemImage: "square.and.arrow.up")
                     }
                 } label: {
-                    Image(systemName: copied ? "checkmark" : "square.and.arrow.up")
+                    Label("Export log", systemImage: copied ? "checkmark" : "square.and.arrow.up")
                 }
                 .accessibilityLabel("Export log")
                 .disabled(entries.isEmpty)
