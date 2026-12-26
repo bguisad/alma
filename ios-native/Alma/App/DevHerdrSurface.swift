@@ -46,6 +46,9 @@ import SwiftUI
 /// on, and what is sent meanwhile waits in its queue; it takes one in every
 /// few seconds, and has it in the transcript a moment before the queue
 /// lets it go. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
+/// With ALMA_DEV_HERDR_NEWTAB, the new chat's first message starts the agent
+/// in as many ms as ALMA_DEV_HERDR_WT_MS says (2400 by default), its steps
+/// told on the way, and opens as p3, which then echoes it.
 /// Rewind's points, preview and rewind answer for every chat (rewindRoute).
 /// ALMA_DEV_TRANSLATE_URL=<alma-server>: live translation is asked of it;
 /// =fake: the stand-in answers "（译）" + the text itself.
@@ -1334,6 +1337,27 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         events.push(String(decoding: (["type": "snapshot", "seq": .number(seq), "snapshot": snap] as JSONValue).encoded(), as: UTF8.self))
     }
 
+    /// A new chat's first message, as a Mac's launch goes with it: the steps
+    /// on the way, then the agent at work on it in p3.
+    private func launch(_ body: JSONValue?) async -> JSONValue {
+        let env = ProcessInfo.processInfo.environment
+        let id = body?["id"]?.string ?? "", text = body?["prompt"]?.string ?? ""
+        let steps = body?["worktree"]?.bool == true
+            ? [("repo", "alma"), ("fetch", "origin"), ("base", "main"), ("dir", "~/dev/wt/alma-claude-3f2a"), ("branch", "claude/3f2a"), ("open", ""), ("agent", "Claude"), ("send", "")]
+            : [("open", ""), ("agent", "Claude"), ("send", "")]
+        for (step, detail) in steps {
+            let msg: JSONValue = ["type": "worktree_progress", "id": .string(id), "step": .string(step), "detail": .string(detail)]
+            lock.withLock { events }?.push(String(decoding: msg.encoded(), as: UTF8.self))
+            try? await Task.sleep(for: .milliseconds((Int(env["ALMA_DEV_HERDR_WT_MS"] ?? "") ?? 2400) / steps.count))
+        }
+        if let fail = env["ALMA_DEV_HERDR_WT_FAIL"], !fail.isEmpty, !Self.wtFailed {
+            Self.wtFailed = true
+            return ["state": "failed", "error": ["message": .string(fail)]]
+        }
+        echo(text, pane: "p3")
+        return ["state": "done", "pane_id": "p3"]
+    }
+
     /// A message the phone sent, played out as a Mac's agent would.
     private func echo(_ text: String, pane: String) {
         if Self.echoQueues { return echoQueue(text, pane: pane) }
@@ -1615,6 +1639,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // prompt log, and it opens as p5.
             log(prompt: "launch " + (body.flatMap { JSONValue.parse($0) }?["args"]?.array ?? []).compactMap(\.string).joined(separator: " "))
             json = ["state": "done", "pane_id": "p5"]
+        } else if Self.echo, path == "/api/herdr/launch" {
+            json = await launch(body.flatMap { JSONValue.parse($0) })
         } else if !Self.move.isEmpty, path == "/api/herdr/migrate" || path == "/api/herdr/move-to-tui" {
             log(prompt: path + (body.map { " " + String(decoding: $0, as: UTF8.self) } ?? ""))
             json = path.hasSuffix("migrate")

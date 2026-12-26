@@ -20,9 +20,27 @@ final class HerdrSendMotionUITests: XCTestCase {
     /// The first message of an empty chat.
     func testFirst() { run(["Move it up a line"], ["ALMA_DEV_HERDR_ECHO_NEW": "1"]) }
 
+    /// The first message of a new chat: from its page to the agent's own.
+    func testNewChat() { run(["Move it up a line"], Self.newChat, rest: 9) }
+
+    /// In a worktree of its own, which takes a few steps more to make.
+    func testNewWorktreeChat() {
+        run(["Look at why the archive fails again and tell me which step breaks first"],
+            Self.newChat.merging(["ALMA_DEV_HERDR_NEWTAB": "w1", "ALMA_DEV_HERDR_WT_MS": "3200"]) { $1 }, rest: 10)
+    }
+
+    /// The first try fails: what was said stays on the page, and the next
+    /// message goes the same way.
+    func testNewChatFails() {
+        run(["Move it up a line", "Then the release notes"], Self.newChat.merging(["ALMA_DEV_HERDR_WT_FAIL": "1"]) { $1 }, rest: 9)
+    }
+
+    private static let newChat = ["ALMA_DEV_HERDR_OPEN": "", "ALMA_DEV_HERDR_SPLIT": "1", "ALMA_DEV_HERDR_NEWTAB": "w2", "ALMA_DEV_HERDR_ECHO_NEW": "1"]
+
     private func run(_ words: [String], _ more: [String: String] = [:], rest: UInt32 = 6) {
         let app = XCUIApplication()
         let env = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_ECHO": "queue"].merging(more) { $1 }
+            .filter { !$1.isEmpty }
         app.launchEnvironment = env
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()

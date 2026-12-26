@@ -2109,7 +2109,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 @MainActor enum TextComposition {
     private static weak var found: UIResponder?
 
-    private static var firstResponder: UIResponder? {
+    static var firstResponder: UIResponder? {
         found = nil
         UIApplication.shared.sendAction(#selector(UIResponder.alma_reportFirstResponder), to: nil, from: nil, for: nil)
         return found

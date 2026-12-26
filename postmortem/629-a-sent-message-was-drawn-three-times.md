@@ -73,6 +73,27 @@ Which message is which is told by the words, and only among what came after the
 send. Words the agent changed (a paste, a path) go to the oldest one still on
 its way, unless they are the words of a message that is queued.
 
+### The first message had none of it
+
+A new chat's first message is sent from a page of its own (`WorktreeCreatingView`
+on iOS, `AgentPendingTab` on Android), which shows the steps until the agent
+runs and then gives its place to the agent's chat. That page was never given the
+flight: the message stood there in one frame at 60 % opacity, the model and level
+left the composer, and when the agent was up the whole screen was swapped in one
+frame, keyboard, title, composer and all. The tests played their messages in a
+chat that was open already.
+
+On iOS now:
+
+- The words fly from the composer to their bubble as in a running chat. The
+  hint fades out and the steps come in under the bubble once it is nearly there.
+- The bubble and the composer stand in the same place on both pages, so the swap
+  is drawn as a cross-fade of 0.22 s (`ChatHandOver`) in which only the title and
+  the steps change.
+- The keyboard is handed on (`ComposerFocus`): the new composer takes it as it
+  comes on screen, before the old one goes.
+- The model and level stay where they are while the chat is made, dimmed.
+
 ## Checks
 
 `TestE2EHdcSendMotion*` plays each case and reads every frame: sent to a
@@ -83,7 +104,9 @@ exactly once and nothing jumps by more than the spring's fastest step.
 Android: `SendMotionFramesTest` does the same on a device, once more with motion
 reduced, and `SendMotionTest` checks the model. iOS: `SendMotionTests` checks
 the model and the list, `HerdrSendMotionUITests` sends real messages against
-`ALMA_DEV_HERDR_ECHO=queue`; its frames were read by eye.
+`ALMA_DEV_HERDR_ECHO=queue`; its frames were read by eye. `FirstMessageMotionTests`
+sends the first message of a new chat from its real page and asks that it flies
+and that the keyboard is handed on; `testNewChat*` plays it to the end.
 
 ## Not done
 

@@ -4808,7 +4808,7 @@ struct AgentComposer: View, Equatable {
                     .frame(minHeight: 36)
                     .transition(.opacity)
                 } else {
-                    AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
+                    AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus, paneID: pane.id,
                                        onReturn: { if canSend { submit() } },
                                        onEscape: {
                                            guard listShown else { return false }

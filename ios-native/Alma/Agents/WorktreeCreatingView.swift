@@ -88,12 +88,20 @@ final class WorktreeCreation: Identifiable {
     /// Progress lines emitted during the current attempt, oldest first.
     fileprivate(set) var steps: [LogLine] = []
     fileprivate var attempt = 0
+    /// The first message's words on their way from the field to the bubble.
+    let flight = SendFlight()
+    /// Each message sent from here is a bubble of its own: after a failure
+    /// another can take its place.
+    fileprivate(set) var sends = 0
+    var bubble: String { "first-\(sends)" }
     /// Its page is on screen (it opens with it): the chat takes its place once made.
     var shown = true
     /// Makes the tab (true: in a worktree); when `prompt` is non-nil also starts the agent and sends it.
     /// Returns the scoped pane id and whether delivering the prompt failed (in which case follow-up draft is not written over it).
     fileprivate let make: (Bool, String?, @escaping @MainActor (WorktreeStep) -> Void) async throws -> (paneID: String, promptError: String?)?
     fileprivate let open: (String, String?) -> Void
+    /// Told in the turn the chat takes the page's place, just before it does.
+    @ObservationIgnored var handsOver: ((String) -> Void)?
     /// A failure after the page was left: told the way a failed start is.
     fileprivate let failedAway: (String) -> Void
     fileprivate let uploadData: ((Data, String, String?) async throws -> String)?
@@ -265,6 +273,7 @@ final class WorktreeCreations {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let message = Self.composeMessage(paths: c.attachments.compactMap(\.path), text: trimmed)
         guard !message.isEmpty else { return nil }
+        c.sends += 1
         c.pendingPrompt = message
         c.pendingText = trimmed
         c.pendingImages = c.attachments.compactMap(\.thumbnail)
@@ -306,6 +315,7 @@ final class WorktreeCreations {
                     : ""
                 items[c.id] = nil
                 if c.shown {
+                    c.handsOver?(out.paneID)
                     c.open(out.paneID, followUp.isEmpty ? nil : followUp)
                 } else if let err = out.promptError {
                     c.failedAway(err)
@@ -346,6 +356,13 @@ struct WorktreeCreatingView: View {
     @State private var choosingFiles = false
     @State private var picks: [PhotosPickerItem] = []
     @State private var slashClosed = false
+    /// Where the words leave from when sent.
+    @State private var wordsOrigin = SendFlightOrigin()
+    @State private var handOver = ChatHandOver()
+    /// The chat this page is about, after it is made too: the page is still
+    /// drawn for a moment then.
+    @State private var kept: WorktreeCreation?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The composer ends where the running chat's will (BottomLine), so it
     /// stays put as the page gives way to it.
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -355,12 +372,22 @@ struct WorktreeCreatingView: View {
     private var creations: WorktreeCreations { .shared }
 
     var body: some View {
-        let c = creations.items[id]
+        let c = creations.items[id] ?? kept
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
+                .background(SendFlightMark { [handOver] in handOver.mark = $0 })
             if let c {
                 if c.lazy {
                     lazyContent(c)
+                    // The first message flies as every later one does
+                    // (AgentPaneView).
+                    SendFlightLayer(flight: c.flight, bubble: .sent) { words in
+                        LinkedText(text: words)
+                            .font(.message)
+                            .foregroundStyle(Theme.Bubble.userText)
+                            .tint(Theme.Bubble.userText)
+                    }
+                    .ignoresSafeArea()
                 } else {
                     centeredContent(c)
                         .frame(maxWidth: 340)
@@ -401,7 +428,9 @@ struct WorktreeCreatingView: View {
         }
         .onAppear {
             guard let c else { return }
+            kept = c
             c.shown = true
+            c.handsOver = { [handOver] in handOver.begin(to: $0) }
             if c.lazy && c.pendingPrompt == nil { focusRequest += 1 }
         }
         .onDisappear { if let c { creations.left(c) } }
@@ -435,65 +464,9 @@ struct WorktreeCreatingView: View {
 
     @ViewBuilder
     private func lazyContent(_ c: WorktreeCreation) -> some View {
-        Group {
-            if c.pendingPrompt != nil {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            HStack {
-                                Spacer(minLength: 48)
-                                VStack(alignment: .trailing, spacing: 6) {
-                                    ForEach(Array(c.pendingImages.enumerated()), id: \.offset) { _, img in
-                                        Image(uiImage: img)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(maxWidth: 220, maxHeight: 220)
-                                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                                    }
-                                    ForEach(Array(c.pendingFileNames.enumerated()), id: \.offset) { _, name in
-                                        HStack(spacing: 5) {
-                                            Image(systemName: "doc")
-                                                .font(.caption)
-                                                .foregroundStyle(Theme.Text.secondary)
-                                            Text(name)
-                                                .font(.footnote)
-                                                .foregroundStyle(Theme.Text.primary)
-                                                .lineLimit(1)
-                                                .truncationMode(.middle)
-                                        }
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    }
-                                    if !c.pendingText.isEmpty {
-                                        Text(c.pendingText)
-                                            .font(.message)
-                                            .foregroundStyle(Theme.Bubble.userText)
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 10)
-                                            .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                                    }
-                                }
-                                .opacity(0.6)
-                            }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-
-                            inlineCard(c)
-                                .id("wt-card")
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                        }
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .padding(.vertical, 16)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: c.steps.count) { _, _ in
-                        withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
-                    }
-                    .onChange(of: c.error) { _, _ in
-                        withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
-                    }
-                }
-            } else {
+        let sent = c.pendingPrompt != nil
+        ZStack {
+            if !sent {
                 // The words give their room up to the composer: iPhone Duo's
                 // outer screen has little left with the keyboard up and a
                 // photo attached.
@@ -506,8 +479,39 @@ struct WorktreeCreatingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { focusRequest += 1 }
+                .transition(.opacity.animation(Motion.enter))
             }
+            // There before anything is sent: what comes in with a scroll
+            // view made for it has no way of its own to come in.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    // The room AgentChatList leaves: the message stays where
+                    // it is as the page gives way to the chat's.
+                    VStack(alignment: .leading, spacing: 14) {
+                        if sent {
+                            firstMessage(c)
+                                .id(c.bubble)
+                                .transition(messageEnters(c))
+                            inlineCard(c)
+                                .id("wt-card")
+                                .transition(cardEnters)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.vertical, 12)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: c.steps.count) { _, _ in
+                    withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
+                }
+                .onChange(of: c.error) { _, _ in
+                    withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
+                }
+            }
+            .allowsHitTesting(sent)
         }
+        .environment(c.flight)
         .animation(Motion.snappy, value: c.pendingPrompt != nil)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerBar(c)
@@ -518,6 +522,65 @@ struct WorktreeCreatingView: View {
         .animation(Motion.snappy, value: sink)
         .modifier(KeyboardDocked(docked: $keyboardDocked))
         .background { if OrientationLock.isDuo { RailProbe(rail: $rail) } }
+    }
+
+    /// The first message, as the running chat draws it: it stands in the same
+    /// place there.
+    private func firstMessage(_ c: WorktreeCreation) -> some View {
+        HStack {
+            Spacer(minLength: 48)
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(Array(c.pendingImages.enumerated()), id: \.offset) { _, img in
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 220, maxHeight: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                }
+                ForEach(Array(c.pendingFileNames.enumerated()), id: \.offset) { _, name in
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc")
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.secondary)
+                        Text(name)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Text.primary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                if !c.pendingText.isEmpty {
+                    LinkedText(text: c.pendingText)
+                        .font(.message)
+                        .foregroundStyle(Theme.Bubble.userText)
+                        .tint(Theme.Bubble.userText)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .sendFlightTarget(c.bubble)
+                }
+            }
+        }
+    }
+
+    /// Its words fly in (SendFlight); one with pictures or files, or a paste
+    /// of pages, comes up into place instead.
+    private func messageEnters(_ c: WorktreeCreation) -> AnyTransition {
+        // The one before it, which failed, makes room.
+        let leaves = AnyTransition.opacity.animation(Motion.enter)
+        if c.flight.hides(c.bubble) { return .asymmetric(insertion: .identity, removal: leaves) }
+        if reduceMotion { return leaves }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(y: 24)).animation(Motion.settle), removal: leaves)
+    }
+
+    /// The steps come in under the message once it is nearly there.
+    private var cardEnters: AnyTransition {
+        let move = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.26).delay(0.18)
+        let enters: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))
+        return .asymmetric(insertion: enters.animation(move), removal: .opacity)
     }
 
     private func hintTitle(_ c: WorktreeCreation) -> some View {
@@ -713,7 +776,15 @@ struct WorktreeCreatingView: View {
         let submit = {
             guard c.canSend else { return }
             Haptics.impact(.light)
-            creations.submit(c)
+            let typed = c.draft
+            let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            if c.attachments.isEmpty { c.flight.start(text: words, from: wordsOrigin) }
+            // A word an input method still composes is settled first, as in
+            // the running chat: cleared while marked, it came back.
+            TextComposition.endComposition()
+            creations.submit(c, text: typed)
+            c.flight.claim(c.bubble, text: words)
+            TextComposition.clearLeftover(typed) { c.draft.isEmpty }
         }
         let agentRaw = c.agent?.rawValue
         let slashQuery = slashClosed ? nil : AgentCommand.slashQuery(c.draft)
@@ -807,6 +878,7 @@ struct WorktreeCreatingView: View {
                         }
                     }
                 )
+                .sendFlightOrigin(wordsOrigin)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .frame(minHeight: 36)
@@ -826,19 +898,25 @@ struct WorktreeCreatingView: View {
                     }
                 }
                 // The permission mode, level and model the agent starts on,
-                // until the first message goes, where a running chat has them.
-                if c.pendingPrompt == nil, let picker = c.picker, picker.shown {
-                    if picker.supportsPermissionMode { AgentMoreButton { permissionItems(picker) } }
-                    if !picker.state.efforts.isEmpty {
-                        AgentEffortButton(state: picker.state) { level in
+                // where a running chat has them. While it starts they stand
+                // there, not to be changed.
+                if let picker = c.picker, picker.shown {
+                    Group {
+                        if picker.supportsPermissionMode { AgentMoreButton { permissionItems(picker) } }
+                        if !picker.state.efforts.isEmpty {
+                            AgentEffortButton(state: picker.state) { level in
+                                Haptics.selection()
+                                picker.choose(effort: level)
+                            }
+                        }
+                        AgentModelButton(state: picker.state) { model, custom in
                             Haptics.selection()
-                            picker.choose(effort: level)
+                            picker.choose(model: model, custom: custom)
                         }
                     }
-                    AgentModelButton(state: picker.state) { model, custom in
-                        Haptics.selection()
-                        picker.choose(model: model, custom: custom)
-                    }
+                    .disabled(c.busy)
+                    // Only their colour: where they stand moves with the card.
+                    .animation(Motion.enter) { $0.opacity(c.busy ? 0.4 : 1) }
                 }
                 AgentSendButton(canSend: canSend, sending: c.busy, action: submit)
                     .animation(Motion.snappy, value: canSend)
@@ -847,6 +925,8 @@ struct WorktreeCreatingView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .animation(Motion.snappy, value: HideKeyboardButton.shows)
+        // The words leaving close the card up, as in the running chat.
+        .animation(Motion.snappy, value: c.draft.isEmpty)
         .onChange(of: c.draft) { _, now in
             if slashClosed, AgentCommand.slashQuery(now) == nil,
                AgentCommand.mentionSigil(c.agent?.rawValue).flatMap({ AgentCommand.mentionQuery(now, sigil: $0) }) == nil {

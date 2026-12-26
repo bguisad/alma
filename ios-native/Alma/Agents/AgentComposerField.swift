@@ -14,6 +14,9 @@ struct AgentComposerField: UIViewRepresentable {
     var maxLines = 8
     /// Raised to put the cursor in the field.
     var focusRequest = 0
+    /// The agent this field writes to: it takes the keyboard over from the
+    /// page its chat was started on (ChatHandOver).
+    var paneID: String? = nil
     /// Return on a hardware keyboard; Shift-Return still breaks the line.
     var onReturn: (() -> Void)? = nil
     /// Esc on a hardware keyboard; true when it was used.
@@ -47,6 +50,7 @@ struct AgentComposerField: UIViewRepresentable {
         view.inlinePredictionType = .no
         view.onPasteImages = onPasteImages
         view.onEscape = onEscape
+        view.paneID = paneID
         view.placeholder.text = placeholder
         view.marks.pieces = pieces
         view.text = text
@@ -159,6 +163,7 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
         didSet { updatePasteConfiguration() }
     }
     var onEscape: (() -> Bool)?
+    var paneID: String?
     let placeholder = UILabel()
     /// A bare Return is down on a hardware keyboard, with no word being
     /// composed: the newline it is about to type is a send instead. While
@@ -174,6 +179,11 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
     nonisolated(unsafe) private var edits: (any NSObjectProtocol)?
 
     private var acceptsImages: Bool { onPastePayloads != nil || onPasteImages != nil }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, let paneID, ComposerFocus.take(paneID) { becomeFirstResponder() }
+    }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if markedTextRange == nil, presses.contains(where: { $0.key?.keyCode == .keyboardEscape }), onEscape?() == true { return }
