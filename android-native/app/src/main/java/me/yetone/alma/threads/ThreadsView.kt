@@ -521,6 +521,7 @@ fun ThreadsView(app: AppModel) {
             projectsSort = ChatSortPrefs.projects(app),
             gtdSort = ChatSortPrefs.gtd,
             hubIds = if (botsListed) hubIds.orEmpty() else emptySet(),
+            gone = app.undoDelete.gone,
         ),
         pace,
     )
@@ -1085,7 +1086,7 @@ fun ThreadsView(app: AppModel) {
                         },
                         delete = {
                             Haptics.impact(Haptics.Impact.Medium); picking = null
-                            app.scope.launch { for (t in ts) app.deleteThread(t.id) }
+                            app.undoDelete.delete(ts.mapTo(LinkedHashSet()) { it.id })
                         },
                         done = { Haptics.selection(); picking = null },
                     )
@@ -1118,6 +1119,10 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                 }
+                // Over whichever foot the list has: the search field, the
+                // phone's buttons or the picked chats' bar, all 60dp tall.
+                if (sidebar || phoneSide == SidebarSide.Alma) UndoDeleteToast(app, Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets)).padding(bottom = 60.dp))
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 // A sidebar narrower than its two glass groups side by side (a
                 // foldable's inner screen: the list is 40% of ~650dp) packs the

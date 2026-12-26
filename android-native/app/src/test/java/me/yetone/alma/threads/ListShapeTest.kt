@@ -65,6 +65,17 @@ class ListShapeTest {
         assertEquals(4, ListShape.of(l, pick()).filtered.size)
     }
 
+    /** Swiped away, Undo still on offer: nowhere on the page, in no count, found by no search. */
+    @Test fun aChatJustDeletedIsNowhere() {
+        val l = live(listOf(chat("a"), chat("b"), chat("old", status = "archived"), chat("new")), unseen = mapOf("new" to start))
+        val s = ListShape.of(l, pick().copy(gone = setOf("a", "old", "new")))
+        assertEquals(listOf("b"), ids(s.filtered))
+        assertEquals(0, s.archivedCount)
+        assertEquals(emptySet<String>(), s.unreadIds)
+        assertEquals(emptyList<String>(), ids(ListShape.of(l, pick(query = "Chat a").copy(gone = setOf("a"))).filtered))
+        assertEquals("Undo puts it back", listOf("a", "b", "new"), ids(ListShape.of(l, pick()).filtered))
+    }
+
     @Test fun theListLeavesOutWhatHasItsOwnPlace() {
         val threads = listOf(
             chat("home"), chat("a", project = "w1"), chat("old", status = "archived"), chat("run", run = true),

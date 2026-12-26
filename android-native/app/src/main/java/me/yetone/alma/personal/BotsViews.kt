@@ -1117,6 +1117,8 @@ private fun BotsDirectoryRoot(
                     app.bots.rooms.forEach { room ->
                         SwipeRow(
                             trailing = listOf(SwipeAction("Delete", "trash", Sys.red) { deleteRoom(room.threadId) }),
+                            // Nothing brings a room back: it takes the tap.
+                            fullSwipe = false,
                         ) {
                             IosRow(
                                 Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),

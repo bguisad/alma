@@ -91,6 +91,8 @@ internal class ListShape private constructor(
         val gtdSort: ChatSort,
         /** The bots' and rooms' chats, when they stand on top (BotsSidebar.kt). */
         val hubIds: Set<String> = emptySet(),
+        /** Just deleted here, Undo still on offer ([UndoDelete]). */
+        val gone: Set<String> = emptySet(),
     )
 
     companion object {
@@ -112,7 +114,7 @@ internal class ListShape private constructor(
 
         /** Reads nothing but its arguments: any thread may run it. */
         fun of(live: Live, pick: Pick): ListShape {
-            val threads = live.threads
+            val threads = if (pick.gone.isEmpty()) live.threads else live.threads.filter { it.id !in pick.gone }
             val q = pick.query.trim()
             val searching = q.isNotEmpty()
             val gtdLayout = pick.layout == ThreadsLayout.Gtd

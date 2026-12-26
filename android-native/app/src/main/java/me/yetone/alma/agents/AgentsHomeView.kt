@@ -1482,19 +1482,19 @@ fun AgentsHomeView(
                     val sr = sp.scheduledResume
                     val manual = sr?.isManualWakeOnly == true
                     listOf(
-                        SwipeAction(if (manual) "Wake Now" else "Resume Now", "arrow.clockwise", Sys.green) {
+                        SwipeAction(if (manual) "Wake Now" else "Resume Now", "arrow.clockwise", Sys.green, stays = true) {
                             scope.launch { runCatching { agents?.resumeNow(sp, sendPrompt = !manual) } }
                         },
-                        SwipeAction("Cancel Snooze", "xmark", Sys.indigo) {
+                        SwipeAction("Cancel Snooze", "xmark", Sys.indigo, stays = true) {
                             scope.launch { runCatching { agents?.cancelScheduledResume(sp) } }
                         },
                     )
                 } ?: if (later[tab.id] != null) {
-                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) { setLater(tab, null) })
+                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo, stays = true) { setLater(tab, null) })
                 } else {
                     listOfNotNull(
-                        waiting?.let { w -> SwipeAction("Handled", "checkmark", Sys.green) { handle(w) } },
-                        SwipeAction("Later", "clock", Sys.indigo) { snoozing = tab },
+                        waiting?.let { w -> SwipeAction("Handled", "checkmark", Sys.green, stays = true) { handle(w) } },
+                        SwipeAction("Later", "clock", Sys.indigo, stays = true) { snoozing = tab },
                     )
                 },
                 prItems = if (pr != null && prModel != null) prMenuItems(pr, prModel, scope, uri) { merging = it } else emptyList(),

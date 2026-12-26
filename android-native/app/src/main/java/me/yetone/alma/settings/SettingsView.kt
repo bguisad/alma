@@ -222,7 +222,7 @@ private fun SettingsRoot(
             ) {
                 pairings.forEach { p ->
                     val active = p.id == current?.id
-                    SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red) { forget(p) }), always = true) {
+                    SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red) { forget(p) }), fullSwipe = false, always = true) {
                         IosRow(
                             Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
                                 onClick = {

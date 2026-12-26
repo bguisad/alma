@@ -533,6 +533,7 @@ class AppModel {
         if (!force && p.id == pairing?.id) return
         Log.app.info("switch to Mac ${p.id}")
         landOnChatList = chatListOpen
+        undoDelete.settle()
         PairingStore.activeId = p.id
         disconnect()
         resetMacState()
@@ -1864,8 +1865,16 @@ class AppModel {
         return t
     }
 
-    suspend fun deleteThread(id: String) {
-        val api = api ?: return
+    /** Chats a list just let go of, for as long as Undo is on offer. */
+    val undoDelete = me.yetone.alma.threads.UndoDelete(scope) { ids ->
+        val from = api
+        for (id in ids) deleteThread(id, from)
+    }
+
+    /** [from]: the computer the chat is on, when that may have been left since. */
+    suspend fun deleteThread(id: String, from: AlmaApi? = api) {
+        val api = from ?: return
+        if (this.api !== api) { runCatching { api.deleteThread(id) }; return }
         val previous = threads.firstOrNull { it.id == id }
         val previousModel = threadModels[id]
         threadsFetchSeq++
