@@ -204,6 +204,8 @@ data class Board(
     val projectSync: BoardProjectSync? = null,
     /** Why the last project sync failed, with the command that fixes it. */
     val projectSyncError: String? = null,
+    /** The folder [workspace] had when it was picked: two can share a name. */
+    val workspaceFolder: String? = null,
 ) {
     /** "Sync with Project" shows where "Sync issues" does, and wherever a
      *  board is linked already (to unlink it). */
@@ -226,6 +228,7 @@ data class Board(
                 j["issuesError"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 BoardProjectSync.from(j["projectSync"]),
                 j["projectSyncError"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                j["workspaceFolder"]?.string?.takeIf { it.isNotBlank() },
             )
         }
     }
@@ -317,6 +320,7 @@ data class BoardCard(
     val tracked: Boolean = false,
     /** The thinking level its agent starts on; null = the agent's or model's own. */
     val reasoningEffort: String? = null,
+    val workspaceFolder: String? = null,
 ) {
     /** The pane to open, unless it was closed. */
     val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
@@ -339,6 +343,7 @@ data class BoardCard(
                 CardIssue.from(j["issue"]), CardItem.from(j["item"]),
                 j["tracked"]?.bool ?: false,
                 j["reasoningEffort"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                j["workspaceFolder"]?.string?.takeIf { it.isNotBlank() },
             )
         }
     }
@@ -402,10 +407,50 @@ object BoardModelRules {
      *  agents and models, not Windows' (Discord: jym, krin). */
     fun folder(workspace: String, cwd: String, board: Board?, snapshot: HerdrSnapshot): String {
         val place = normalize(workspace) ?: normalize(cwd)
-            ?: board?.workspace?.let(::normalize) ?: board?.cwd?.let(::normalize) ?: return ""
-        val ws = snapshot.workspaces.firstOrNull { it.label == place || it.id == place }
-        val folder = if (ws != null) snapshot.workspaceFolder(ws).orEmpty() else place
+            ?: board?.let { normalize(place(it.workspace, it.workspaceFolder)) } ?: board?.cwd?.let(::normalize) ?: return ""
+        val (name, kept) = split(placeNow(place, snapshot))
+        val ws = snapshot.workspaces.firstOrNull { (it.label == name || it.id == name) && (kept.isEmpty() || it.folder == kept) }
+        val folder = if (ws != null) snapshot.workspaceFolder(ws).orEmpty() else kept.ifEmpty { name }
         return folder.takeIf { absolute.containsMatchIn(it) }.orEmpty()
+    }
+
+    // Two workspaces can share a name, so a form keeps the one picked as its
+    // name with the folder it has, on a second line.
+
+    fun place(workspace: String?, folder: String?): String = when {
+        workspace.isNullOrBlank() -> ""
+        folder.isNullOrBlank() -> workspace.trim()
+        else -> workspace.trim() + "\n" + folder.trim()
+    }
+
+    fun split(place: String): Pair<String, String> = place.substringBefore('\n').trim() to place.substringAfter('\n', "").trim()
+
+    /** The place as the list has it: a workspace set by its name alone, or
+     *  its id, is the open one it names. */
+    fun placeNow(place: String, snapshot: HerdrSnapshot): String {
+        if (place.isBlank() || '\n' in place) return place
+        snapshot.workspaces.firstOrNull { it.id == place }?.let { return place(it.label, it.folder) }
+        val named = snapshot.workspaces.filter { it.label == place }.map { place(it.label, it.folder) }.distinct()
+        return named.singleOrNull() ?: place // more: which one isn't known
+    }
+
+    /** The computer's workspaces to pick from, place to title; those that
+     *  share a name say their folder too. */
+    fun places(snapshot: HerdrSnapshot): List<Pair<String, String>> {
+        val all = snapshot.workspaces.filter { it.label.isNotBlank() }.distinctBy { place(it.label, it.folder) }
+        return all.map { w ->
+            val short = w.shortFolder?.takeIf { all.count { it.label == w.label } > 1 }
+            place(w.label, w.folder) to (if (short != null) "${w.label} · $short" else w.label)
+        }
+    }
+
+    /** What a request says for a place; a null clears it. */
+    fun fields(place: String): Map<String, Any?> {
+        val (name, folder) = split(place)
+        return buildMap {
+            put("workspace", name.ifEmpty { null })
+            if (folder.isNotEmpty()) put("workspaceFolder", folder)
+        }
     }
 
     /** As its computer names it: `/…`, a Windows drive, a WSL share. */
@@ -523,7 +568,7 @@ suspend fun AlmaApi.board(id: String): BoardDetail {
     return BoardDetail(board, j["cards"]?.array?.mapNotNull { BoardCard.from(it) } ?: emptyList())
 }
 
-/** Fields of a board to save: name, workspace, cwd, agent, parallel, follow,
+/** Fields of a board to save: name, workspace, workspaceFolder, cwd, agent, parallel, follow,
  *  project (true = keep it in its project's `.alma/boards.json`). A null
  *  clears it. */
 suspend fun AlmaApi.createBoard(fields: Map<String, Any?>): Board =
@@ -537,7 +582,7 @@ suspend fun AlmaApi.deleteBoard(id: String) { boardCheck(backend.delete("/api/bo
 suspend fun AlmaApi.addCard(boardId: String, fields: Map<String, Any?>): CardResult =
     cardResult(boardCheck(json("POST", "/api/boards/${enc(boardId)}/cards", JsonValue.wrap(fields))))
 
-/** title, body, column, index, workspace, cwd, agent, model. */
+/** title, body, column, index, workspace, workspaceFolder, cwd, agent, model. */
 suspend fun AlmaApi.updateCard(id: String, fields: Map<String, Any?>): CardResult =
     cardResult(boardCheck(json("PATCH", "/api/boards/cards/${enc(id)}", JsonValue.wrap(fields))))
 

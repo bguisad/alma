@@ -445,4 +445,31 @@ class BoardModelsTest {
         for (w in listOf("bare", "gone")) assertEquals("", at(workspace = w))
         for (f in listOf("", "~/app", "src", "C:")) assertEquals("", at(cwd = f))
     }
+
+    /** Two workspaces share a name: the one picked keeps its folder. */
+    @Test fun placesOfOneName() {
+        val snap = HerdrSnapshot(workspaces = listOf(
+            HerdrWorkspace("w1", "app", 1, folder = "/srv/one/app"), HerdrWorkspace("w2", "app", 1, folder = "/srv/two/app"),
+            HerdrWorkspace("w3", "site", 1, folder = "/srv/site"), HerdrWorkspace("w4", "bare", 0)))
+        val two = "app\n/srv/two/app"
+        assertEquals(
+            listOf("app\n/srv/one/app" to "app · /srv/one/app", two to "app · /srv/two/app", "site\n/srv/site" to "site", "bare" to "bare"),
+            BoardModelRules.places(snap))
+        assertEquals("/srv/two/app", BoardModelRules.folder(two, "", null, snap))
+        assertEquals("/srv/two/app", BoardModelRules.folder("", "", Board("b1", "Board", workspace = "app", workspaceFolder = "/srv/two/app"), snap))
+        assertEquals("/srv/gone", BoardModelRules.folder("app\n/srv/gone", "", null, snap))
+        // Set by its name or id alone.
+        assertEquals("site\n/srv/site", BoardModelRules.placeNow("site", snap))
+        assertEquals(two, BoardModelRules.placeNow("w2", snap))
+        for (p in listOf("", "app", "gone", "site\n/srv/old")) assertEquals(p, BoardModelRules.placeNow(p, snap))
+        // What is sent.
+        assertEquals(mapOf("workspace" to "app", "workspaceFolder" to "/srv/two/app"), BoardModelRules.fields(two))
+        assertEquals(mapOf("workspace" to "bare"), BoardModelRules.fields("bare"))
+        assertEquals(mapOf("workspace" to null), BoardModelRules.fields(""))
+        // Read back.
+        val b = Board.from(JsonValue.parse("""{"id":"b1","name":"B","workspace":"app","workspaceFolder":"/srv/two/app"}"""))
+        assertEquals(two, BoardModelRules.place(b?.workspace, b?.workspaceFolder))
+        val c = BoardCard.from(JsonValue.parse("""{"id":"c1","workspace":"app","workspaceFolder":"/srv/two/app"}"""))
+        assertEquals(two, BoardModelRules.place(c?.workspace, c?.workspaceFolder))
+    }
 }

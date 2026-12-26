@@ -71,19 +71,22 @@ type Spawned struct {
 
 // Host is LegionHost. A nil func is a method the host lacks.
 type Host struct {
-	Project         func(id string) *Project
-	ProjectAt       func(cwd string) *Project
-	InstalledAgents func(ctx context.Context) ([]string, error)
-	Computers       func(ctx context.Context) ([]HostComputer, error)
-	CreateThread    func(ctx context.Context, title, projectID, model, effort string) (string, error)
-	SendAlma        func(ctx context.Context, threadID, text, model, effort string) (int, any)
-	StartHerdr      func(ctx context.Context, b HerdrStart) (string, error)
-	StartLead       func(ctx context.Context, ref, goal, title string, self bool) error
-	Changed         func()
-	LeadStatus      func(ctx context.Context, ref string) ([]LeadChild, bool)
-	LeadSpawn       func(ctx context.Context, b *jsonx.Object) (Spawned, error)
-	LeadSend        func(ctx context.Context, lead, child, text string) error
-	Tell            func(ctx context.Context, ref, text string) (bool, error)
+	Project   func(id string) *Project
+	ProjectAt func(cwd string) *Project
+	// ProjectForFolder is the project an Alma chat about a folder goes in,
+	// made when the folder has none; "" for none.
+	ProjectForFolder func(ctx context.Context, folder string) string
+	InstalledAgents  func(ctx context.Context) ([]string, error)
+	Computers        func(ctx context.Context) ([]HostComputer, error)
+	CreateThread     func(ctx context.Context, title, projectID, model, effort string) (string, error)
+	SendAlma         func(ctx context.Context, threadID, text, model, effort string) (int, any)
+	StartHerdr       func(ctx context.Context, b HerdrStart) (string, error)
+	StartLead        func(ctx context.Context, ref, goal, title string, self bool) error
+	Changed          func()
+	LeadStatus       func(ctx context.Context, ref string) ([]LeadChild, bool)
+	LeadSpawn        func(ctx context.Context, b *jsonx.Object) (Spawned, error)
+	LeadSend         func(ctx context.Context, lead, child, text string) error
+	Tell             func(ctx context.Context, ref, text string) (bool, error)
 	// LeadState is what the commander's conversation is doing now, as a
 	// thread state ("working", "idle", "needs_you", …); ok false when that is
 	// not known (a computer that is away). Nil: commanders are not watched.

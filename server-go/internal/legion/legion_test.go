@@ -142,6 +142,7 @@ type rig struct {
 	sendErr  atomic.Bool
 	lead     *atomic.Value // the commander's state; nil: not watched
 	pushes   [][2]string
+	threads  []string // the projects chats were started in
 	costs    map[string]float64
 	local    *jsonx.Object
 	svc      *Service
@@ -172,7 +173,13 @@ func (r *rig) open(name string) *Service {
 		},
 		InstalledAgents: func(context.Context) ([]string, error) { return []string{"claude", "codex"}, nil },
 		Computers:       func(context.Context) ([]HostComputer, error) { return nil, nil },
-		CreateThread:    func(context.Context, string, string, string, string) (string, error) { return "T1", nil },
+		CreateThread: func(_ context.Context, _, projectID, _, _ string) (string, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.threads = append(r.threads, projectID)
+			return "T1", nil
+		},
+		ProjectForFolder: func(_ context.Context, folder string) string { return "of:" + filepath.Base(folder) },
 		SendAlma: func(_ context.Context, threadID, text, _, _ string) (int, any) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -1563,5 +1570,54 @@ func TestUnitEffortIsKeptAndSpawned(t *testing.T) {
 	r.mu.Unlock()
 	if jsonx.ToString(b.Val("effort")) != "high" || jsonx.ToString(b.Val("model")) != "gpt-5" || jsonx.ToString(b.Val("agent")) != "codex" {
 		t.Fatalf("spawn body effort=%v model=%v agent=%v", b.Val("effort"), b.Val("model"), b.Val("agent"))
+	}
+}
+
+// A squad of a folder that is no project: its Alma members work in the
+// folder's project, not in the default workspace (X: @Gordo_Cheung).
+func TestAlmaMembersInTheFoldersProject(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	dir := filepath.Join(r.dir, "notes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		at   *jsonx.Object
+		want string
+	}{{obj("projectId", "p1"), "p1"}, {obj("cwd", dir), "of:notes"}} {
+		s := r.scaffold(c.at)
+		if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("confirmBrief", false))); err != nil {
+			t.Fatal(err)
+		}
+		for _, sl := range list(at(s, "slots")) {
+			if _, err := r.svc.UpdateUnit(obj("unit", at(sl, "unitId"), "agent", "alma")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+		d := must(t, v, err)
+		r.mu.Lock()
+		got := r.threads
+		r.threads = nil
+		r.mu.Unlock()
+		if len(got) != 1 || got[0] != c.want {
+			t.Fatalf("the commander's chat is in %q, want %q", got, c.want)
+		}
+		scout := ""
+		for _, m := range list(at(d, "op.members")) {
+			if at(m, "role") == "sco" {
+				scout, _ = at(m, "callsign").(string)
+			}
+		}
+		if _, err := r.svc.Spawn(ctx, obj("op", at(d, "op.id"), "callsign", scout, "text", "Look around")); err != nil {
+			t.Fatal(err)
+		}
+		r.mu.Lock()
+		sent := r.spawned[len(r.spawned)-1]
+		r.mu.Unlock()
+		if sent.Val("agent") != "alma" || sent.Val("projectId") != c.want {
+			t.Fatalf("the member started as %v in %v, want %q", sent.Val("agent"), sent.Val("projectId"), c.want)
+		}
 	}
 }

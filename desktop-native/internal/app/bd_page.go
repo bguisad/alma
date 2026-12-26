@@ -569,11 +569,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		if s := strings.TrimSpace(f.body); s != "" {
 			body["body"] = s
 		}
-		if ws, cwd := bdPlace(f.place); ws != "" {
-			body["workspace"] = ws
-		} else if cwd != "" {
-			body["cwd"] = cwd
-		}
+		bdPutPlace(body, f.place)
 		if f.agent != "" {
 			body["agent"] = f.agent
 		}
@@ -724,7 +720,7 @@ func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 	ph := i18n.T("board.placePh", "Choose a workspace")
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, i18n.T("board.place", "Workspace or folder"))
-		v, ok := tcSelect(c.Key("sel"), p, &f.placeSel, f.place, ph, -1, items)
+		v, ok := tcSelect(c.Key("sel"), p, &f.placeSel, bdPlaceNow(snap, f.place), ph, -1, items)
 		if !ok {
 			return
 		}
@@ -737,9 +733,37 @@ func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 	})
 }
 
+// bdPlaceNow is the place as the list has it: a workspace set by its name
+// alone, or its id, is the open one it names.
+func bdPlaceNow(snap herdr.Snapshot, place string) string {
+	ws, folder, _ := bdPlace(place)
+	if ws == "" || folder != "" {
+		return place
+	}
+	var at *herdr.Workspace
+	for i := range snap.Workspaces {
+		w := &snap.Workspaces[i]
+		if w.ID == ws {
+			return bdSpacePlace(w.Label, w.Folder)
+		}
+		if w.Label != ws {
+			continue
+		}
+		if at != nil && at.Folder != w.Folder {
+			return place // two of that name: which one isn't known
+		}
+		at = w
+	}
+	if at == nil {
+		return place
+	}
+	return bdSpacePlace(at.Label, at.Folder)
+}
+
 // bdPlaceItems lists the places: (for a card) the board's, the
-// workspaces by name, then the folders chats run in, busiest first.
-// A value set elsewhere (the CLI, a closed workspace) stays listed.
+// workspaces by name (and folder, when two share one), then the folders
+// chats run in, busiest first. A value set elsewhere (the CLI, a closed
+// workspace) stays listed.
 func bdPlaceItems(snap herdr.Snapshot, cur string, card bool, projects []string) []tcSelItem {
 	var items []tcSelItem
 	if card {
@@ -748,11 +772,12 @@ func bdPlaceItems(snap herdr.Snapshot, cur string, card bool, projects []string)
 	seen := map[string]bool{}
 	var ws []tcSelItem
 	for _, w := range snap.Workspaces {
-		if w.Label == "" || seen[w.Label] {
+		v := bdSpacePlace(w.Label, w.Folder)
+		if w.Label == "" || seen[v] {
 			continue
 		}
-		seen[w.Label] = true
-		ws = append(ws, tcSelItem{value: w.Label, label: w.Label})
+		seen[v] = true
+		ws = append(ws, tcSelItem{value: v, label: w.Label})
 	}
 	var dirs []tcSelItem
 	for _, d := range hdsRecentFolders(snap) {
@@ -766,11 +791,20 @@ func bdPlaceItems(snap herdr.Snapshot, cur string, card bool, projects []string)
 			dirs = append(dirs, tcSelItem{value: d, label: herdr.ShortCwd(d)})
 		}
 	}
-	if cur = strings.TrimSpace(cur); cur != "" && !seen[cur] {
-		if w, d := bdPlace(cur); w != "" {
-			ws = append([]tcSelItem{{value: w, label: w}}, ws...)
+	if cur = bdPlaceNow(snap, strings.TrimSpace(cur)); cur != "" && !seen[cur] {
+		if w, _, d := bdPlace(cur); w != "" {
+			ws = append([]tcSelItem{{value: cur, label: w}}, ws...)
 		} else {
 			dirs = append([]tcSelItem{{value: d, label: herdr.ShortCwd(d)}}, dirs...)
+		}
+	}
+	named := map[string]int{}
+	for _, it := range ws {
+		named[it.label]++
+	}
+	for i := range ws {
+		if _, folder, _ := bdPlace(ws[i].value); folder != "" && named[ws[i].label] > 1 {
+			ws[i].label += " · " + herdr.ShortCwd(folder)
 		}
 	}
 	if len(ws) > 0 {
@@ -1132,24 +1166,28 @@ func (a *App) bdAgentLaunch(st *bdState, cwd, agent string) (herdr.AgentLaunch, 
 }
 
 // bdFormPlace is the place form f's agent would start in, a card's own or its
-// board's: the text, and the workspace it names (none: a folder).
+// board's: the workspace it names while it is open, else the folder or name.
 func bdFormPlace(st *bdState, s *herdr.Store, f *bdForm, card bool) (string, herdr.Workspace) {
 	place := f.place
 	if card && place == "" {
 		if bd := st.board(); bd != nil {
-			if place = bd.Workspace; place == "" {
-				place = bd.Cwd
-			}
+			place = bdPlaceOf(bd.Workspace, bd.SpaceDir, bd.Cwd)
 		}
 	}
-	if place != "" {
-		for _, w := range s.State().Snapshot.Workspaces {
-			if w.Label == place || w.ID == place {
-				return place, w
-			}
+	snap := s.State().Snapshot
+	name, folder, cwd := bdPlace(bdPlaceNow(snap, place))
+	if name == "" {
+		return cwd, herdr.Workspace{}
+	}
+	for _, w := range snap.Workspaces {
+		if w.Label == name && (folder == "" || w.Folder == folder) {
+			return name, w
 		}
 	}
-	return place, herdr.Workspace{}
+	if folder != "" {
+		return folder, herdr.Workspace{}
+	}
+	return name, herdr.Workspace{}
 }
 
 // bdPlaceCwd is that place's folder, "" when it isn't known: one inside WSL

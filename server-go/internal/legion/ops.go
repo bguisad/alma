@@ -197,7 +197,11 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		if s.host.CreateThread == nil {
 			return nil, lerr(503, "Alma chats are not available on this computer")
 		}
+		folder := x.Cwd
 		s.unlocked(func() {
+			if pid == "" {
+				pid = s.folderProject(ctx, folder)
+			}
 			threadID, err = s.host.CreateThread(ctx, title, pid, model, effort)
 			if err == nil {
 				lead = "alma:" + threadID
@@ -1254,11 +1258,21 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 		sb.Set("cwd", x.Cwd)
 		sb.Set("newWorkspace", true)
 	}
-	if x != nil && x.ProjectID != nil && m.Agent == "alma" {
-		sb.Set("projectId", *x.ProjectID)
+	folder := ""
+	if x != nil && m.Agent == "alma" {
+		if x.ProjectID != nil {
+			sb.Set("projectId", *x.ProjectID)
+		} else {
+			folder = x.Cwd
+		}
 	}
 	var child Spawned
-	s.unlocked(func() { child, err = s.host.LeadSpawn(ctx, sb) })
+	s.unlocked(func() {
+		if pid := s.folderProject(ctx, folder); pid != "" {
+			sb.Set("projectId", pid)
+		}
+		child, err = s.host.LeadSpawn(ctx, sb)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -2669,4 +2683,14 @@ func (s *Service) runObjective(cwd string, o Objective) ObjectiveRun {
 		}
 	}
 	return finish(code, timedOut.Load())
+}
+
+// folderProject is the project of the folder a squad without one works in:
+// its Alma members were put in the default workspace, away from the files.
+// Called unlocked; "" when folder is.
+func (s *Service) folderProject(ctx context.Context, folder string) string {
+	if folder == "" || s.host.ProjectForFolder == nil {
+		return ""
+	}
+	return s.host.ProjectForFolder(ctx, folder)
 }

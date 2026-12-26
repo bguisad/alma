@@ -1036,7 +1036,7 @@ private fun CardSheet(
     var body by remember(card.id) { mutableStateOf(card.body) }
     var editingBody by remember(card.id) { mutableStateOf(card.body.isBlank()) }
     var focusBody by remember(card.id) { mutableStateOf(false) }
-    var workspace by remember(card.id) { mutableStateOf(card.workspace ?: "") }
+    var workspace by remember(card.id) { mutableStateOf(BoardModelRules.place(card.workspace, card.workspaceFolder)) }
     var cwd by remember(card.id) { mutableStateOf(card.cwd ?: "") }
     var agent by remember(card.id) { mutableStateOf(card.agent) }
     var model by remember(card.id) { mutableStateOf(card.model ?: "") }
@@ -1054,7 +1054,7 @@ private fun CardSheet(
     fun changes(): Map<String, Any?> = buildMap<String, Any?> {
         if (title.trim() != card.title && title.isNotBlank()) put("title", title.trim())
         if (body != card.body) put("body", body)
-        if (workspace.trim() != (card.workspace ?: "")) put("workspace", workspace.trim().ifEmpty { null })
+        if (workspace != BoardModelRules.place(card.workspace, card.workspaceFolder)) putAll(BoardModelRules.fields(workspace))
         if (cwd.trim() != (card.cwd ?: "")) put("cwd", cwd.trim().ifEmpty { null })
         if (agent != card.agent) put("agent", agent?.raw)
         if (model.trim() != (card.model ?: "")) put("model", model.trim().ifEmpty { null })
@@ -1406,7 +1406,7 @@ private fun AddCardSheet(
                     buildMap<String, Any?> {
                         put("title", title.trim())
                         if (body.isNotBlank()) put("body", body.trim())
-                        workspace.trim().takeIf { it.isNotEmpty() }?.let { put("workspace", it) }
+                        if (workspace.isNotBlank()) putAll(BoardModelRules.fields(workspace))
                         cwd.trim().takeIf { it.isNotEmpty() }?.let { put("cwd", it) }
                         agent?.let { put("agent", it.raw) }
                         BoardModelRules.normalize(model)?.let { put("model", it) }
@@ -1491,7 +1491,7 @@ internal fun BoardSettingsSheet(
 ) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(board?.name ?: "") }
-    var workspace by remember { mutableStateOf(board?.workspace ?: "") }
+    var workspace by remember { mutableStateOf(BoardModelRules.place(board?.workspace, board?.workspaceFolder)) }
     var cwd by remember { mutableStateOf(board?.cwd ?: "") }
     var agent by remember { mutableStateOf(board?.agent) }
     var model by remember { mutableStateOf(board?.model ?: "") }
@@ -1544,7 +1544,7 @@ internal fun BoardSettingsSheet(
         if (name.isBlank() || busy) return
         val fields = buildMap<String, Any?> {
             put("name", name.trim())
-            put("workspace", workspace.trim().ifEmpty { null })
+            putAll(BoardModelRules.fields(workspace))
             put("cwd", cwd.trim().ifEmpty { null })
             put("agent", agent?.raw)
             put("model", model.trim().ifEmpty { null })
@@ -1800,8 +1800,8 @@ internal fun AdvancedSection(open: Boolean, toggle: () -> Unit, content: @Compos
     }
 }
 
-/** Where chats open: a herdr workspace (picked from the computer's) and a
- *  folder. Either may be left empty. */
+/** Where chats open: a herdr workspace (picked from the computer's, as
+ *  [BoardModelRules.place]) and a folder. Either may be left empty. */
 @Composable
 private fun PlaceRows(
     workspace: String,
@@ -1812,21 +1812,22 @@ private fun PlaceRows(
     last: Boolean = false,
 ) {
     var picker by remember { mutableStateOf(false) }
+    val places = remember(snapshot) { BoardModelRules.places(snapshot) }
+    val now = BoardModelRules.placeNow(workspace, snapshot)
     Box {
         IosRow(onClick = { picker = true }) {
             T("Workspace", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-            if (workspace.isEmpty()) T("Default", IosFont.body, Sys.secondaryLabel, maxLines = 1)
-            else Raw(snapshot.workspaces.firstOrNull { it.id == workspace }?.label ?: workspace, IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            if (now.isEmpty()) T("Default", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            else Raw(places.firstOrNull { it.first == now }?.second ?: BoardModelRules.split(now).first, IosFont.body, Sys.secondaryLabel, maxLines = 1)
             Spacer(Modifier.width(6.dp))
             Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
         }
         IosMenu(
             picker, { picker = false },
             buildList {
-                add(MenuItem("Default", checked = workspace.isEmpty()) { onWorkspace("") })
-                val labels = snapshot.workspaces.map { it.label }
-                for (l in labels) add(MenuItem(l, checked = workspace == l) { onWorkspace(l) })
-                if (workspace.isNotEmpty() && workspace !in labels && snapshot.workspaces.none { it.id == workspace }) add(MenuItem(workspace, checked = true) {})
+                add(MenuItem("Default", checked = now.isEmpty()) { onWorkspace("") })
+                for ((id, title) in places) add(MenuItem(title, checked = id == now) { onWorkspace(id) })
+                if (now.isNotEmpty() && places.none { it.first == now }) add(MenuItem(BoardModelRules.split(now).first, checked = true) {})
             },
             offset = DpOffset((-12).dp, 48.dp),
             alignment = Alignment.TopEnd,

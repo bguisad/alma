@@ -41,7 +41,7 @@ Legion is a standing roster of agents. Each has a name, a role and a record. A f
 
 ![A squad: its members, formation, standing orders and objectives](/legion/en-squad.png)
 
-Click **Legion**, choose the project, and click **Assemble**. Alma looks at the project's folders, the agents you have installed and how its tests run, and puts a squad together. To do it yourself, choose **Start blank**. The **+** beside the squad's name makes another one.
+Click **Legion**, choose the project, and click **Assemble**. The folder of an agents' workspace can be chosen too: Alma adds it as a project. Alma looks at the project's folders, the agents you have installed and how its tests run, and puts a squad together. To do it yourself, choose **Start blank**. The **+** beside the squad's name makes another one.
 
 There are four roles:
 
