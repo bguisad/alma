@@ -112,4 +112,37 @@ class TerminalPageTest {
         feed.apply("two\nthree", null)
         assertEquals(had.first + 1, feed.page(wide).first)
     }
+
+    /** What is kept of the screens before gives the page the whole screen
+     *  does, and only what changed is made again (postmortem 649). */
+    @Test fun aScreenThatComesAgainIsLaidOutAsTheWhole() {
+        val r = Random(51)
+        repeat(60) {
+            val kept = TerminalReflow.Reflower()
+            val lines = screen(20).split("\n").toMutableList()
+            var width: Int? = 24
+            repeat(30) {
+                when (r.nextInt(7)) {
+                    0 -> { lines.removeAt(0); lines.add(screen(1)) }
+                    1 -> lines.add(r.nextInt(lines.size), screen(1))
+                    2 -> if (lines.size > 2) lines.removeAt(r.nextInt(lines.size))
+                    3 -> width = listOf(null, 6, 14, 24, 50)[r.nextInt(5)]
+                    else -> lines[r.nextInt(lines.size)] = screen(1)
+                }
+                val text = lines.joinToString("\n")
+                val page = TerminalPage.of(text, 40, width, kept)
+                val whole = TerminalPage.of(text, 40, width)
+                assertEquals(whole.rows, page.rows)
+                assertEquals(whole.widest, page.widest)
+                assertEquals(TerminalReflow.widest(text.split("\n")), kept.widest(text))
+            }
+        }
+        val kept = TerminalReflow.Reflower()
+        val lines = (0 until 50).map { "\u001b[2m$it\u001b[0m ${"word ".repeat(12)}$it" }.toMutableList()
+        val before = TerminalPage.of(lines.joinToString("\n"), 120, 40, kept)
+        lines[20] = "\u001b[2m20\u001b[0m ${"other ".repeat(10)}"
+        val after = TerminalPage.of(lines.joinToString("\n"), 120, 40, kept)
+        assertEquals(before.rows.size, after.rows.size)
+        assertEquals(2, before.rows.zip(after.rows).count { (a, b) -> a.text !== b.text })
+    }
 }

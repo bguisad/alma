@@ -339,6 +339,19 @@ object TerminalReflow {
     /** `raw` as the pane drew it at `paneColumns`, laid out at `width`. */
     fun reflow(raw: String, paneColumns: Int, width: Int): String = rows(raw, paneColumns, width).joinToString("\n")
 
+    /** The size a screen is laid out at: the pane's columns, where the text in
+     *  it breaks, and the columns it gets (0 leaves it as the pane drew it). */
+    private data class Room(val columns: Int, val wrapAt: Int, val width: Int)
+
+    private fun room(shapes: List<Shape>, columns: Int, width: Int): Room {
+        // A TUI often wraps a little short of the pane's edge: the widest
+        // written line says where.
+        var written = -1
+        if (width > 0) for (s in shapes) if (!s.boxy) written = maxOf(written, s.width)
+        if (written < 0) written = columns
+        return Room(columns, maxOf(1, minOf(columns, if (written >= columns * 3 / 5) written else columns)), width)
+    }
+
     /** `raw` as the pane drew it at `paneColumns`, laid out at `width`, row
      *  by row. A row is taken apart only when it has to be joined to another
      *  or broken: most of a long history stays as it was written. */
@@ -348,64 +361,175 @@ object TerminalReflow {
         val scan = Scan()
         val rows = rows(raw).map { brush.painting(it) }
         val shapes = rows.map { scan.shape(it) }
-        // A TUI often wraps a little short of the pane's edge: the widest
-        // written line says where.
-        var written = -1
-        for (s in shapes) if (!s.boxy) written = maxOf(written, s.width)
-        if (written < 0) written = paneColumns
-        val wrapAt = maxOf(1, minOf(paneColumns, if (written >= paneColumns * 3 / 5) written else paneColumns))
-        val slack = 3
-
+        val room = room(shapes, paneColumns, width)
         val out = ArrayList<String>(rows.size)
         var i = 0
         while (i < rows.size) {
-            val shape = shapes[i]
-            if (shape.boxy) {
-                if (shape.clean && shape.width <= width && shape.count <= width) out.add(rows[i])
-                else out.addAll(wrap(fitBox(Line.parsing(rows[i]), width), 0, width))
-                i += 1
-                continue
-            }
-            var hang = shape.textStart
-            var row = shape
-            var tokens: ArrayList<Token>? = null
-            val first = i
-            while (i + 1 < rows.size) {
-                val next = shapes[i + 1]
-                if (next.blank || next.boxy) break
-                // The terminal's own wrap: the row filled the pane, and the
-                // rest went on the next row from its first column.
-                val soft = row.width >= paneColumns && next.indent == 0
-                if (soft) {
-                    hang = 0
-                } else {
-                    // A TUI's wrap: what follows lines up under the text, is
-                    // no new list item, and its first word didn't fit.
-                    if (next.indent != hang || next.textStart != next.indent) break
-                    val need = (if (next.firstWide || row.endsWide) 0 else 1) + next.firstWord
-                    if (row.width + need <= wrapAt - slack) break
-                }
-                val so = tokens ?: ArrayList(Line.parsing(rows[first]).tokens)
-                if (!soft) {
-                    trimTrailingSpaces(so)
-                    if (!(next.firstWide || row.endsWide)) so.add(space)
-                }
-                so.addAll(Line.parsing(rows[i + 1]).droppingIndent(if (soft) 0 else hang))
-                tokens = so
-                row = next
-                i += 1
-            }
-            if (tokens == null && shape.clean && shape.width <= width) out.add(rows[first])
-            else out.addAll(wrap((tokens?.let(::Line) ?: Line.parsing(rows[first])).trimmingTrailingSpaces(), minOf(hang, width / 3), width))
-            i += 1
+            val n = paragraph(shapes, i, room)
+            lay(rows, shapes, i, n, room, out)
+            i += n
         }
         return out
+    }
+
+    private enum class Join {
+        /** The terminal's own wrap: the row filled the pane, and the rest
+         *  went on the next row from its first column. */
+        Soft,
+        /** A TUI's wrap: what follows lines up under the text, is no new
+         *  list item, and its first word didn't fit. */
+        Hard,
+    }
+
+    /** Whether `next` goes on with the paragraph `row` is the last row of,
+     *  whose text starts at `hang`. */
+    private fun join(row: Shape, next: Shape, hang: Int, room: Room): Join? {
+        if (next.blank || next.boxy) return null
+        if (row.width >= room.columns && next.indent == 0) return Join.Soft
+        if (next.indent != hang || next.textStart != next.indent) return null
+        val need = (if (next.firstWide || row.endsWide) 0 else 1) + next.firstWord
+        val slack = 3
+        return if (row.width + need > room.wrapAt - slack) Join.Hard else null
+    }
+
+    /** How many rows the paragraph that begins at row `first` takes. */
+    private fun paragraph(shapes: List<Shape>, first: Int, room: Room): Int {
+        var n = 1
+        if (room.width == 0 || shapes[first].boxy) return n
+        var hang = shapes[first].textStart
+        while (first + n < shapes.size) {
+            val join = join(shapes[first + n - 1], shapes[first + n], hang, room) ?: break
+            if (join == Join.Soft) hang = 0
+            n += 1
+        }
+        return n
+    }
+
+    /** Adds the `n` rows from `first` on, one paragraph, to `out` as laid out. */
+    private fun lay(rows: List<String>, shapes: List<Shape>, first: Int, n: Int, room: Room, out: ArrayList<String>) {
+        val shape = shapes[first]
+        val width = room.width
+        if (shape.boxy) {
+            if (shape.clean && shape.width <= width && shape.count <= width) out.add(rows[first])
+            else out.addAll(wrap(fitBox(Line.parsing(rows[first]), width), 0, width))
+            return
+        }
+        if (n == 1 && shape.clean && shape.width <= width) { out.add(rows[first]); return }
+        val tokens = ArrayList(Line.parsing(rows[first]).tokens)
+        var hang = shape.textStart
+        for (i in first + 1 until first + n) {
+            val row = shapes[i - 1]
+            val next = shapes[i]
+            if (join(row, next, hang, room) == Join.Soft) hang = 0 else {
+                trimTrailingSpaces(tokens)
+                if (!(next.firstWide || row.endsWide)) tokens.add(space)
+            }
+            tokens.addAll(Line.parsing(rows[i]).droppingIndent(hang))
+        }
+        out.addAll(wrap(Line(tokens).trimmingTrailingSpaces(), minOf(hang, width / 3), width))
+    }
+
+    /** Lays a live screen out each time it changes, and keeps what it made of
+     *  the rows: a screen that comes again with one row changed costs the
+     *  paragraph that row is in (postmortem 649). */
+    class Reflower {
+        /** A row as it is laid out, and what it leaves the next one in. */
+        class Laid internal constructor(val text: String, val width: Int) {
+            private var from: ANSIText.Style? = null
+            private var to = ANSIText.Style.plain
+
+            /** What the next row begins in when this one begins in `style`. */
+            fun carry(style: ANSIText.Style): ANSIText.Style {
+                if (from != style) {
+                    from = style
+                    to = ANSIText.carry(text, style)
+                }
+                return to
+            }
+        }
+
+        /** A row, and what those above it left on. */
+        private data class Key(val line: String, val brush: Int)
+
+        private class Row(val line: String, val text: String, val shape: Shape, val cells: Int, val brush: Int, val id: Int) {
+            var seen = 0
+            /** The rows of the paragraph it last began, and that laid out. */
+            var paragraph = IntArray(0)
+            var room: Room? = null
+            var laid: List<Laid> = emptyList()
+        }
+
+        private val kept = HashMap<Key, Row>()
+        private val rows = ArrayList<Row>()
+        private val texts = ArrayList<String>()
+        private val shapes = ArrayList<Shape>()
+        private val scan = Scan()
+        private var pass = 0
+        private var made = 0
+
+        /** The cells the widest row of `raw` takes, the spaces at its end too. */
+        fun widest(raw: String): Int {
+            read(raw)
+            return rows.maxOfOrNull { it.cells } ?: 0
+        }
+
+        /** Hands on the rows of `raw`, drawn at `paneColumns`, as they are at
+         *  `width`, or as the pane drew them. */
+        fun lay(raw: String, paneColumns: Int, width: Int?, each: (Laid) -> Unit) {
+            read(raw)
+            val room = room(shapes, paneColumns, if (width == null || width < 8) 0 else width)
+            var i = 0
+            while (i < rows.size) {
+                val n = paragraph(shapes, i, room)
+                val first = rows[i]
+                if (first.room != room || !same(first.paragraph, i, n)) {
+                    first.room = room
+                    first.paragraph = IntArray(n) { rows[i + it].id }
+                    val out = ArrayList<String>()
+                    if (room.width == 0) out.add(first.line) else lay(texts, shapes, i, n, room, out)
+                    first.laid = out.map { Laid(it, if (it === first.text) first.shape.width else scan.shape(it).width) }
+                }
+                for (row in first.laid) each(row)
+                i += n
+            }
+        }
+
+        private fun same(ids: IntArray, first: Int, n: Int): Boolean {
+            if (ids.size != n) return false
+            for (k in 0 until n) if (ids[k] != rows[first + k].id) return false
+            return true
+        }
+
+        /** Makes `rows` of the text. */
+        private fun read(raw: String) {
+            pass += 1
+            rows.clear(); texts.clear(); shapes.clear()
+            val brush = Brush()
+            for (line in rows(raw)) {
+                val key = Key(line, brush.state)
+                val row = kept[key]?.also { brush.state = it.brush } ?: run {
+                    val text = brush.painting(line)
+                    val shape = scan.shape(text)
+                    made += 1
+                    Row(line, text, shape, if (text === line) shape.cells else scan.shape(line).cells, brush.state, made).also { kept[key] = it }
+                }
+                row.seen = pass
+                rows.add(row); texts.add(row.text); shapes.add(row.shape)
+            }
+            // Those of the last screens stay: a spinner comes round again.
+            if (kept.size > 2 * rows.size + 32) kept.values.removeAll { pass - it.seen >= 8 }
+        }
     }
 
     /** Whether spaces show, the style carried from row to row. */
     private class Brush {
         private var bg = false
         private var reverse = false
+
+        /** Both, to go on from. */
+        var state: Int
+            get() = (if (bg) 1 else 0) or (if (reverse) 2 else 0)
+            set(v) { bg = v and 1 != 0; reverse = v and 2 != 0 }
 
         /** The number in `row[from, to)`, 0 for anything else. */
         private fun number(row: String, from: Int, to: Int): Int {

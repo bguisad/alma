@@ -107,6 +107,43 @@ final class TerminalPageTests: XCTestCase {
 
     /// A line printed below, and a history read back above, leave the rows
     /// that were there with their numbers, so they are not drawn again.
+    /// What is kept of the screens before gives the page the whole screen
+    /// does, and only what changed is made again (postmortem 649).
+    func testAScreenThatComesAgainIsLaidOutAsTheWhole() {
+        for _ in 0..<40 {
+            let kept = TerminalReflow.Reflower()
+            var lines = screen(rows: 20).components(separatedBy: "\n"), width: Int? = 24
+            for _ in 0..<30 {
+                switch random(7) {
+                case 0: lines.removeFirst(); lines.append(screen(rows: 1))
+                case 1: lines.insert(screen(rows: 1), at: random(lines.count))
+                case 2 where lines.count > 2: lines.remove(at: random(lines.count))
+                case 3: width = [nil, 6, 14, 24, 50][random(5)]
+                default: lines[random(lines.count)] = screen(rows: 1)
+                }
+                let text = lines.joined(separator: "\n")
+                XCTAssertEqual(TerminalPage(text, paneColumns: 40, phoneColumns: width, kept: kept), TerminalPage(text, paneColumns: 40, phoneColumns: width))
+                XCTAssertEqual(kept.widest(text), TerminalReflow.widest(text))
+            }
+        }
+        let kept = TerminalReflow.Reflower()
+        var made = 0
+        func lay(_ lines: [String]) -> Int {
+            made = 0
+            var style = ANSIText.Style()
+            kept.lay(lines.joined(separator: "\n"), paneColumns: 120, to: 40) { row in
+                if !row.carried { made += 1 }
+                row.carry(&style)
+            }
+            return made
+        }
+        var lines = (0..<50).map { "\u{1B}[2m\($0)\u{1B}[0m " + String(repeating: "word ", count: 12) + "\($0)" }
+        XCTAssertEqual(lay(lines), 100)
+        lines[20] = "\u{1B}[2m20\u{1B}[0m " + String(repeating: "other ", count: 10)
+        XCTAssertEqual(lay(lines), 2)
+        XCTAssertEqual(lay(lines), 0)
+    }
+
     func testRowsKeepTheirNumbers() {
         func page(_ r: Range<Int>) -> TerminalPage { TerminalPage(r.map { "line \($0)" }.joined(separator: "\n"), paneColumns: 80, phoneColumns: nil) }
         let first = page(100..<160)

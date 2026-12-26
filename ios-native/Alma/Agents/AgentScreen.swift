@@ -2323,6 +2323,10 @@ final class AgentScreenFeed {
         var phoneColumns: Int?
 
         func page(_ text: String) -> TerminalPage { TerminalPage(text, paneColumns: paneColumns, phoneColumns: phoneColumns) }
+
+        func page(_ text: String, kept: TerminalReflow.Reflower) -> TerminalPage {
+            TerminalPage(text, paneColumns: paneColumns, phoneColumns: phoneColumns, kept: kept)
+        }
     }
 
     private struct Made {
@@ -2337,6 +2341,8 @@ final class AgentScreenFeed {
     private var laidOut = 0
     /// How the page is laid out now, for a history on its way.
     @ObservationIgnored private var layout: Layout?
+    /// The live screen's rows, so that one that changed is all a frame costs.
+    @ObservationIgnored private let kept = TerminalReflow.Reflower()
 
     /// The text on the page with the cursor marked, on the live screen only:
     /// history has scrolled it out of place.
@@ -2355,7 +2361,7 @@ final class AgentScreenFeed {
         let text = marked
         if made.layout == layout, made.text == text { return made.page }
         guard !long(text) || made.page.rows.isEmpty else { return made.page }
-        return make(text, layout, layout.page(text))
+        return make(text, layout, history == nil ? layout.page(text, kept: kept) : layout.page(text))
     }
 
     /// Lines read back, too many to lay out while the page waits. A screen
@@ -2391,7 +2397,7 @@ final class AgentScreenFeed {
         // The cursor may sit on a blank row past the last written one.
         let lines = max(trimmed.lineBreaks + 1, cursor.map { $0.row + 1 } ?? 0)
         if lines != lineCount { lineCount = lines }
-        let wide = max(TerminalReflow.widest(trimmed), cursor.map { $0.col + 1 } ?? 0)
+        let wide = max(kept.widest(trimmed), cursor.map { $0.col + 1 } ?? 0)
         if wide != widest { widest = wide }
     }
 }

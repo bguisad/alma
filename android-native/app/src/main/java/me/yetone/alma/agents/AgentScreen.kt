@@ -2350,6 +2350,8 @@ class AgentScreenFeed {
     private var layout: Layout? = null
     /** Goes up when a page laid out off the main thread is there. */
     private var laidOut by mutableIntStateOf(0)
+    /** The live screen's rows, so that one that changed is all a frame costs. */
+    private val kept = TerminalReflow.Reflower()
 
     /** What is shown, in rows. A screen is laid out where it is shown; a long
      *  history off the main thread, by whoever read it or by [layOut], and the
@@ -2361,7 +2363,9 @@ class AgentScreenFeed {
         val had = made
         if (had != null && had.layout == layout && had.text == text) return had.page
         if (had != null && long(text)) return had.page
-        val page = TerminalPage.of(text, layout.paneColumns, layout.phoneColumns).numbered(had?.page ?: TerminalPage())
+        val new = if (history == null) TerminalPage.of(text, layout.paneColumns, layout.phoneColumns, kept)
+            else TerminalPage.of(text, layout.paneColumns, layout.phoneColumns)
+        val page = new.numbered(had?.page ?: TerminalPage())
         made = Made(text, layout, page)
         return page
     }
@@ -2811,10 +2815,9 @@ class AgentScreenFeed {
         if (trimmed == text && cursor == this.cursor) return
         if (cursor != this.cursor) this.cursor = cursor
         if (trimmed != text) text = trimmed
-        val lines = TerminalReflow.rows(trimmed)
         // The cursor may sit on a blank row past the last written one.
-        lineCount = maxOf(lines.size, cursor?.let { it.row + 1 } ?: 0)
-        widest = maxOf(TerminalReflow.widest(lines), cursor?.let { it.col + 1 } ?: 0)
+        lineCount = maxOf(trimmed.count { it == '\n' } + 1, cursor?.let { it.row + 1 } ?: 0)
+        widest = maxOf(kept.widest(trimmed), cursor?.let { it.col + 1 } ?: 0)
     }
 
     /** What to draw: the pane's history while it is open, the screen held

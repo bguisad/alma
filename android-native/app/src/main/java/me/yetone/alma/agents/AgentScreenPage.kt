@@ -117,6 +117,19 @@ class TerminalPage private constructor(
             }
             return TerminalPage(rows, TerminalReflow.width(texts), 0)
         }
+
+        /** The same for a live screen, whose rows [kept] remembers. */
+        fun of(text: String, paneColumns: Int, phoneColumns: Int?, kept: TerminalReflow.Reflower): TerminalPage {
+            var style = ANSIText.Style.plain
+            var widest = 0
+            val rows = ArrayList<Row>()
+            kept.lay(text, paneColumns, phoneColumns) { row ->
+                rows.add(Row(row.text, style))
+                widest = max(widest, row.width)
+                style = row.carry(style)
+            }
+            return TerminalPage(rows, widest, 0)
+        }
     }
 }
 

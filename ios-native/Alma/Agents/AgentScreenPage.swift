@@ -26,6 +26,16 @@ struct TerminalPage: Equatable, Sendable {
 
     init() {}
 
+    /// The same for a live screen, whose rows `kept` remembers.
+    init(_ text: String, paneColumns: Int, phoneColumns: Int?, kept: TerminalReflow.Reflower) {
+        var style = ANSIText.Style()
+        kept.lay(text, paneColumns: paneColumns, to: phoneColumns) { row in
+            rows.append(Row(text: row.text, style: style))
+            widest = max(widest, row.width)
+            row.carry(&style)
+        }
+    }
+
     /// `text` as the pane drew it at `paneColumns`, laid out again at
     /// `phoneColumns` when given.
     init(_ text: String, paneColumns: Int, phoneColumns: Int?) {

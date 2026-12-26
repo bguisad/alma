@@ -256,6 +256,24 @@ nonisolated enum TerminalReflow {
     /// The cells the widest row takes.
     static func widest(_ raw: String) -> Int { rows(raw).reduce(0) { max($0, Shape($1).cells) } }
 
+    /// The size a screen is laid out at.
+    private struct Room: Equatable {
+        /// The pane's columns.
+        let columns: Int
+        /// Where the text in it breaks. A TUI often wraps a little short of
+        /// the pane's edge: the widest written line says where.
+        let wrapAt: Int
+        /// The columns it gets; nil leaves it as the pane drew it.
+        let width: Int?
+
+        init(_ shapes: some Sequence<Shape>, columns: Int, width: Int?) {
+            self.columns = columns
+            self.width = width
+            let written = width == nil ? columns : shapes.lazy.filter { !$0.boxy }.map(\.width).max() ?? columns
+            wrapAt = max(1, min(columns, written >= columns * 3 / 5 ? written : columns))
+        }
+    }
+
     /// `raw` as the pane drew it at `paneColumns`, laid out at `width`, row
     /// by row. A row is taken apart only when it has to be joined to another
     /// or broken: most of a long history stays as it was written.
@@ -264,63 +282,210 @@ nonisolated enum TerminalReflow {
         var brush = Brush()
         let rows = rows(raw).map { brush.painting($0) }
         let shapes = rows.map { Shape($0) }
-        // A TUI often wraps a little short of the pane's edge: the widest
-        // written line says where.
-        let written = shapes.lazy.filter { !$0.boxy }.map(\.width).max() ?? paneColumns
-        let wrapAt = max(1, min(paneColumns, written >= paneColumns * 3 / 5 ? written : paneColumns))
-        let slack = 3
-
+        let room = Room(shapes, columns: paneColumns, width: width)
         var out: [String] = []
         out.reserveCapacity(rows.count)
         var i = 0
         while i < rows.count {
-            let shape = shapes[i]
-            if shape.boxy {
-                if shape.clean, shape.width <= width, shape.count <= width { out.append(rows[i]) } else {
-                    out.append(contentsOf: wrap(fitBox(Line(parsing: Substring(rows[i])), to: width), hang: 0, width: width))
-                }
-                i += 1
-                continue
-            }
-            var hang = shape.textStart
-            var row = shape
-            var line: Line?
-            let first = i
-            while i + 1 < rows.count {
-                let next = shapes[i + 1]
-                guard !next.blank, !next.boxy else { break }
-                // The terminal's own wrap: the row filled the pane, and the
-                // rest went on the next row from its first column.
-                let soft = row.width >= paneColumns && next.indent == 0
-                if soft {
-                    hang = 0
-                } else {
-                    // A TUI's wrap: what follows lines up under the text, is
-                    // no new list item, and its first word didn't fit.
-                    guard next.indent == hang, next.textStart == next.indent else { break }
-                    let word = next.firstWord
-                    let need = (word.wide || row.endsWide ? 0 : 1) + word.width
-                    guard row.width + need > wrapAt - slack else { break }
-                }
-                let so = line ?? Line(parsing: Substring(rows[first]))
-                var tokens = soft ? so.tokens : so.trimmingTrailingSpaces().tokens
-                if !soft, !(next.firstWord.wide || row.endsWide) { tokens.append(.char(" ", width: 1)) }
-                tokens += Line(parsing: Substring(rows[i + 1])).droppingIndent(soft ? 0 : hang)
-                line = Line(tokens)
-                row = next
-                i += 1
-            }
-            if line == nil, shape.clean, shape.width <= width { out.append(rows[first]) } else {
-                let line = line ?? Line(parsing: Substring(rows[first]))
-                out.append(contentsOf: wrap(line.trimmingTrailingSpaces(), hang: min(hang, width / 3), width: width))
-            }
-            i += 1
+            let n = paragraph(at: i, of: rows.count, in: room) { shapes[$0] }
+            out.append(contentsOf: lay(rows[i..<(i + n)], shapes[i..<(i + n)], in: room, width: width))
+            i += n
         }
         return out
     }
 
+    private enum Join {
+        /// The terminal's own wrap: the row filled the pane, and the rest
+        /// went on the next row from its first column.
+        case soft
+        /// A TUI's wrap: what follows lines up under the text, is no new
+        /// list item, and its first word didn't fit.
+        case hard
+    }
+
+    /// Whether `next` goes on with the paragraph `row` is the last row of,
+    /// whose text starts at `hang`.
+    private static func join(_ row: Shape, _ next: Shape, hang: Int, in room: Room) -> Join? {
+        guard !next.blank, !next.boxy else { return nil }
+        if row.width >= room.columns, next.indent == 0 { return .soft }
+        guard next.indent == hang, next.textStart == next.indent else { return nil }
+        let word = next.firstWord
+        let need = (word.wide || row.endsWide ? 0 : 1) + word.width
+        let slack = 3
+        return row.width + need > room.wrapAt - slack ? .hard : nil
+    }
+
+    /// How many rows the paragraph that begins at row `i` takes.
+    private static func paragraph(at i: Int, of count: Int, in room: Room, shape: (Int) -> Shape) -> Int {
+        var row = shape(i)
+        guard room.width != nil, !row.boxy else { return 1 }
+        var hang = row.textStart
+        var n = 1
+        while i + n < count {
+            let next = shape(i + n)
+            guard let join = join(row, next, hang: hang, in: room) else { break }
+            if join == .soft { hang = 0 }
+            row = next
+            n += 1
+        }
+        return n
+    }
+
+    /// The rows of a paragraph, laid out at `width`.
+    private static func lay(_ rows: ArraySlice<String>, _ shapes: ArraySlice<Shape>, in room: Room, width: Int) -> [String] {
+        let first = rows.startIndex
+        let shape = shapes[first]
+        if shape.boxy {
+            if shape.clean, shape.width <= width, shape.count <= width { return [rows[first]] }
+            return wrap(fitBox(Line(parsing: Substring(rows[first])), to: width), hang: 0, width: width)
+        }
+        if rows.count == 1, shape.clean, shape.width <= width { return [rows[first]] }
+        var line = Line(parsing: Substring(rows[first]))
+        var hang = shape.textStart
+        for i in rows.indices.dropFirst() {
+            let row = shapes[i - 1], next = shapes[i]
+            let soft = join(row, next, hang: hang, in: room) == .soft
+            if soft { hang = 0 }
+            var tokens = soft ? line.tokens : line.trimmingTrailingSpaces().tokens
+            if !soft, !(next.firstWord.wide || row.endsWide) { tokens.append(.char(" ", width: 1)) }
+            tokens += Line(parsing: Substring(rows[i])).droppingIndent(hang)
+            line = Line(tokens)
+        }
+        return wrap(line.trimmingTrailingSpaces(), hang: min(hang, width / 3), width: width)
+    }
+
+    /// Lays a live screen out each time it changes, and keeps what it made of
+    /// the rows: a screen that comes again with one row changed costs the
+    /// paragraph that row is in (postmortem 649).
+    final class Reflower {
+        /// A row as it is laid out, and what it leaves the next one in.
+        struct Laid {
+            let text: String
+            let width: Int
+            private var from: ANSIText.Style?
+            private var to = ANSIText.Style()
+            /// Read before, in some style.
+            var carried: Bool { from != nil }
+
+            init(_ text: String) {
+                self.text = text
+                width = Shape(text).width
+            }
+
+            /// `style` is what the row begins in, and becomes what the next
+            /// one does.
+            mutating func carry(_ style: inout ANSIText.Style) {
+                if from != style {
+                    from = style
+                    to = style
+                    ANSIText.carry(text, &to)
+                }
+                style = to
+            }
+        }
+
+        /// A row, and what those above it left on.
+        private struct Key: Hashable {
+            let line: String
+            let brush: Brush
+
+            // By its bytes: a string's own looks at each character in it.
+            static func == (a: Key, b: Key) -> Bool {
+                guard a.brush == b.brush else { return false }
+                var a = a.line, b = b.line
+                return a.withUTF8 { a in b.withUTF8 { b in a.count == b.count && (a.isEmpty || memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0) } }
+            }
+
+            func hash(into h: inout Hasher) {
+                var line = line
+                line.withUTF8 { h.combine(bytes: UnsafeRawBufferPointer($0)) }
+                h.combine(brush)
+            }
+        }
+
+        private final class Row {
+            let line: String
+            /// With its painted spaces marked.
+            let text: String
+            let shape: Shape
+            let cells: Int
+            /// What it leaves on.
+            let brush: Brush
+            /// No other row's, ever.
+            let id: Int
+            var seen = 0
+            /// The rows of the paragraph it last began, and that laid out.
+            var paragraph: [Int] = []
+            var room: Room?
+            var laid: [Laid] = []
+
+            init(_ line: String, _ brush: Brush, id: Int) {
+                self.id = id
+                var brush = brush
+                self.line = line
+                text = brush.painting(line)
+                self.brush = brush
+                shape = Shape(text)
+                cells = text == line ? shape.cells : Shape(line).cells
+            }
+        }
+
+        private var kept: [Key: Row] = [:]
+        private var rows: [Row] = []
+        private var pass = 0
+        private var made = 0
+
+        /// The cells the widest row of `raw` takes.
+        func widest(_ raw: String) -> Int {
+            read(raw)
+            return rows.reduce(0) { max($0, $1.cells) }
+        }
+
+        /// Hands on the rows of `raw`, drawn at `paneColumns`, as they are at
+        /// `width`, or as the pane drew them.
+        func lay(_ raw: String, paneColumns: Int, to width: Int?, _ each: (inout Laid) -> Void) {
+            read(raw)
+            let width = width.flatMap { $0 >= 8 ? $0 : nil }
+            let room = Room(rows.lazy.map(\.shape), columns: paneColumns, width: width)
+            var i = 0
+            while i < rows.count {
+                let n = TerminalReflow.paragraph(at: i, of: rows.count, in: room) { rows[$0].shape }
+                let first = rows[i], paragraph = rows[i..<(i + n)]
+                if first.room != room || !first.paragraph.elementsEqual(paragraph.lazy.map(\.id)) {
+                    first.room = room
+                    first.paragraph = paragraph.map(\.id)
+                    let texts = width.map { TerminalReflow.lay(paragraph.map(\.text)[...], paragraph.map(\.shape)[...], in: room, width: $0) }
+                    first.laid = (texts ?? [first.line]).map(Laid.init)
+                }
+                for k in first.laid.indices { each(&first.laid[k]) }
+                i += n
+            }
+        }
+
+        /// Makes `rows` of the text.
+        private func read(_ raw: String) {
+            pass += 1
+            var brush = Brush()
+            rows.removeAll(keepingCapacity: true)
+            for line in TerminalReflow.rows(raw) {
+                let key = Key(line: line, brush: brush)
+                let row: Row
+                if let same = kept[key] { row = same } else {
+                    made += 1
+                    row = Row(line, brush, id: made)
+                    kept[key] = row
+                }
+                row.seen = pass
+                rows.append(row)
+                brush = row.brush
+            }
+            // Those of the last screens stay: a spinner comes round again.
+            if kept.count > 2 * rows.count + 32 { kept = kept.filter { pass - $0.value.seen < 8 } }
+        }
+    }
+
     /// Whether spaces show, the style carried from row to row.
-    private struct Brush {
+    private struct Brush: Hashable {
         private var bg = false
         private var reverse = false
 
