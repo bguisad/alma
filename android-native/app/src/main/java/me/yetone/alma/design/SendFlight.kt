@@ -16,6 +16,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -105,6 +108,11 @@ class SendFlight {
         val launch = launch ?: return
         if (this.key != null || launch.text != text) return
         this.key = key
+    }
+
+    /** Returns with the words down, or in the time that takes at most. */
+    suspend fun down() {
+        if (launch != null) withTimeoutOrNull(CAP_MS) { snapshotFlow { launch }.first { it == null } }
     }
 
     fun hides(key: String): Boolean = launch != null && this.key == key

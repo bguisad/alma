@@ -1690,11 +1690,23 @@ private fun SplitHome(
             Spacer(Modifier.width(edge + (crease?.second ?: 0.dp)))
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (open != null) {
-                    key(open) {
-                        val detail = remember(path, keep) { SubPath(path, keep) }
-                        // The page's own bar draws the way back to a put-away list.
-                        CompositionLocalProvider(LocalSplitSidebar provides SplitSidebar(hidden) { onPutAway(!putAway) }) {
-                            NavStack(detail, root = { page(open) }, page = page)
+                    // A new chat's page gives its place to the chat: both are
+                    // drawn meanwhile (NavPath.handOver).
+                    val handing = path.handOver?.takeIf { path.ids.size == keep }
+                    LaunchedEffect(handing) { handing?.run(path) }
+                    HandOver.layers(listOf(open), handing).forEach { id ->
+                        key(id) {
+                            val detail = remember(path, keep) { SubPath(path, keep) }
+                            val leaving = id != open
+                            // The page's own bar draws the way back to a put-away list.
+                            CompositionLocalProvider(
+                                LocalSplitSidebar provides SplitSidebar(hidden) { onPutAway(!putAway) },
+                                LocalLayerActive provides (LocalLayerActive.current && !leaving),
+                            ) {
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving || handing?.to != id) 1f else handing.shown.value }) {
+                                    NavStack(detail, root = { page(id) }, page = page)
+                                }
+                            }
                         }
                     }
                 } else if (inAgents) {

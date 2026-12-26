@@ -787,8 +787,12 @@ private fun AgentChatView(
     }
     /** Hardware keys reach the chat with nothing else focused. */
     val keyFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
-    LaunchedEffect(find.open) { if (!find.open) runCatching { keyFocus.requestFocus() } }
+    // Not of a chat just started, whose composer goes on with the keyboard up.
+    var typedOn by remember { mutableStateOf(ComposerFocus.isFor(pane.id)) }
+    LaunchedEffect(find.open) {
+        if (!find.open && !typedOn) runCatching { keyFocus.requestFocus() }
+        typedOn = false
+    }
     val folded by animateFloatAsState(if (find.open) 0f else 1f, Motion.snappy(), label = "find-fold")
     val pageScope = rememberCoroutineScope()
     var composerFocus by remember { mutableIntStateOf(0) }
@@ -3465,6 +3469,8 @@ private fun AgentComposer(
     val attachMenu = rememberMenuToggle()
     var takingPhoto by remember { mutableStateOf(false) }
     var draftFocus by remember { mutableIntStateOf(0) }
+    // A chat just started: its page's composer had the cursor, and this one has it now.
+    LaunchedEffect(Unit) { if (ComposerFocus.take(pane.id)) draftFocus += 1 }
     /** The sheet for a send the chat makes by itself later (the thread's
      *  ScheduledSendSheet): open, and the field's words it was opened with,
      *  null when it edits the one set. */

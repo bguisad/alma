@@ -94,6 +94,21 @@ On iOS now:
   comes on screen, before the old one goes.
 - The model and level stay where they are while the chat is made, dimmed.
 
+On Android the same (`NavPath.handOver`: the page that leaves stays drawn, just
+under the one that comes, for 0.22 s). `NewChatFramesTest` plays a first message
+on the device and reads every frame: the words are drawn once, neither they nor
+the composer leap, the keyboard never goes down. It found three things that had
+looked right in the code:
+
+- For one frame the page was empty. The stack's layers read its state and move
+  before the next composition runs, and `slide()` puts a page that has left the
+  stack off screen.
+- The keyboard went down and came up. The chat's page takes the focus for the
+  hardware keys as it opens, a moment before its composer asked for it.
+- A chat made within the flight (no worktree) had the words in their place while
+  they still flew. Both phones wait for them to be down before the page changes
+  (`SendFlight.down`).
+
 ## Checks
 
 `TestE2EHdcSendMotion*` plays each case and reads every frame: sent to a
@@ -106,7 +121,9 @@ reduced, and `SendMotionTest` checks the model. iOS: `SendMotionTests` checks
 the model and the list, `HerdrSendMotionUITests` sends real messages against
 `ALMA_DEV_HERDR_ECHO=queue`; its frames were read by eye. `FirstMessageMotionTests`
 sends the first message of a new chat from its real page and asks that it flies
-and that the keyboard is handed on; `testNewChat*` plays it to the end.
+and that the keyboard is handed on; `testNewChat*` plays it to the end. Android's
+`NewChatFramesTest` does so frame by frame: in a worktree and without, of several
+lines, failed and tried again, with motion reduced.
 
 ## Not done
 

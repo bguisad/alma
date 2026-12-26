@@ -38,6 +38,41 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** The dev page's Mac, whose p3 says what the test has it say. */
+internal class SayingMac(private val said: List<JsonValue>) : Backend {
+    // Not `by`: its own get and post would go past what is below.
+    private val base = DevHerdrFixture.Offline("Mac mini")
+    override val displayName = base.displayName
+    override val isEncrypted = false
+    override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = base.stream(method, path, headers, body)
+    override suspend fun shutdown() {}
+    private val all = Channel<SocketMessage>(Channel.UNLIMITED)
+    @Volatile var opened = false
+    private var end = 4000
+    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse = when {
+        path.startsWith("/api/herdr/chat") -> ok(JsonValue.of("session_id" to "s", "page" to JsonValue.of("start" to 0, "end" to end, "items" to said)))
+        path == "/api/herdr/rpc" -> ok(JsonValue.of("result" to JsonValue.of("ok" to true)))
+        else -> base.request(method, path, headers, body)
+    }
+    private fun ok(j: JsonValue) = HttpResponse(200, mapOf("content-type" to "application/json"), j.encoded())
+    override suspend fun socket(path: String): BackendSocket {
+        if (!path.startsWith("/ws/herdr/chat")) return base.socket(path)
+        opened = true
+        return object : BackendSocket {
+            override val messages = all
+            override suspend fun send(text: String) {}
+            override suspend fun close() {}
+        }
+    }
+    fun say(id: String, kind: String, text: String) {
+        end += 10
+        push(JsonValue.of("type" to "items", "end" to end, "items" to listOf(JsonValue.of("id" to id, "kind" to kind, "text" to text))))
+    }
+    fun queue(vararg q: Pair<String, String>) =
+        push(JsonValue.of("type" to "queued", "queued" to q.map { JsonValue.of("id" to it.first, "text" to it.second) }))
+    private fun push(j: JsonValue) { all.trySend(SocketMessage.Text(j.encoded().decodeToString())) }
+}
+
 /** A message sent to an agent, a frame at a time, from the press of Send to
  *  its row in the transcript and by way of the queue (postmortem/629): in
  *  every frame it is on the page once, and it never leaps.
@@ -46,45 +81,10 @@ import org.junit.runner.RunWith
 class SendMotionFramesTest {
     @get:Rule val rule = createEmptyComposeRule()
 
-    /** The dev page's Mac, whose p3 says what the test has it say. */
-    private class Mac(private val said: List<JsonValue>) : Backend {
-        // Not `by`: its own get and post would go past what is below.
-        private val base = DevHerdrFixture.Offline("Mac mini")
-        override val displayName = base.displayName
-        override val isEncrypted = false
-        override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = base.stream(method, path, headers, body)
-        override suspend fun shutdown() {}
-        private val all = Channel<SocketMessage>(Channel.UNLIMITED)
-        @Volatile var opened = false
-        private var end = 4000
-        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse = when {
-            path.startsWith("/api/herdr/chat") -> ok(JsonValue.of("session_id" to "s", "page" to JsonValue.of("start" to 0, "end" to end, "items" to said)))
-            path == "/api/herdr/rpc" -> ok(JsonValue.of("result" to JsonValue.of("ok" to true)))
-            else -> base.request(method, path, headers, body)
-        }
-        private fun ok(j: JsonValue) = HttpResponse(200, mapOf("content-type" to "application/json"), j.encoded())
-        override suspend fun socket(path: String): BackendSocket {
-            if (!path.startsWith("/ws/herdr/chat")) return base.socket(path)
-            opened = true
-            return object : BackendSocket {
-                override val messages = all
-                override suspend fun send(text: String) {}
-                override suspend fun close() {}
-            }
-        }
-        fun say(id: String, kind: String, text: String) {
-            end += 10
-            push(JsonValue.of("type" to "items", "end" to end, "items" to listOf(JsonValue.of("id" to id, "kind" to kind, "text" to text))))
-        }
-        fun queue(vararg q: Pair<String, String>) =
-            push(JsonValue.of("type" to "queued", "queued" to q.map { JsonValue.of("id" to it.first, "text" to it.second) }))
-        private fun push(j: JsonValue) { all.trySend(SocketMessage.Text(j.encoded().decodeToString())) }
-    }
-
     /** Where a message is on the page in one frame, and who draws it. */
     private data class Seen(val by: String, val box: Rect)
 
-    private inner class Page(val mac: Mac, val model: AgentChatModel, val name: String, val still: Boolean) {
+    private inner class Page(val mac: SayingMac, val model: AgentChatModel, val name: String, val still: Boolean) {
         val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         private val main = Handler(Looper.getMainLooper())
         private val trace = StringBuilder("frame,event,key,by,left,top,right,bottom\n")
@@ -205,7 +205,7 @@ class SendMotionFramesTest {
     }
 
     private fun page(name: String, said: List<JsonValue>, still: Boolean = false, body: Page.() -> Unit) {
-        val mac = Mac(said)
+        val mac = SayingMac(said)
         val app = AppModel()
         app.useBackendForTesting(mac, asBackend = true)
         val agents = AgentsModel(mac, CoroutineScope(SupervisorJob() + Dispatchers.Main))
