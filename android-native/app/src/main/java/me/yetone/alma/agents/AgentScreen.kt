@@ -828,6 +828,34 @@ data class PendingPrompt(
          *  Code's box carries a bar on every line. */
         private fun flat(s: String): String = s.filterNot { it.isWhitespace() || it in "│┃║" }
 
+        private val firstChoice = Regex("""^[\s│┃║]*(?:[❯›>]\s*)?1[.)]\s""")
+
+        /** What a screen shows above its choices, without spaces and
+         *  frames; from Codex's question on, which its transcript is above. */
+        private fun aboveChoices(p: PendingPrompt, screen: String): String {
+            val lines = screen.split("\n")
+            val first = p.options.firstOrNull()?.label ?: return ""
+            var at = lines.indexOfLast { firstChoice.containsMatchIn(it) }
+            if (at < 0) at = lines.indexOfLast { trimFrame(it).trimStart('❯', '›', '>', ' ').startsWith(first) }
+            if (at < 0) return ""
+            val above = flat(lines.subList(0, at).joinToString("")).filterNot { it in "─━═╌╭╮╰╯" }
+            return above.substring(maxOf(0, above.lastIndexOf("Wouldyouliketo")))
+        }
+
+        /** Whether two screens ask the same about the same command or
+         *  change. Claude Code asks "Do you want to proceed?" of every
+         *  command, with the same choices, so an answer from a notification
+         *  also holds what stood above them against what stands there now.
+         *  One screen may show less of it than the other. */
+        fun sameAsk(seen: PendingPrompt, seenScreen: String, now: PendingPrompt, nowScreen: String): Boolean {
+            if (!now.isSameQuestion(seen)) return false
+            if (!seen.context?.command.isNullOrBlank() && !now.context?.command.isNullOrBlank()) return now.isSameSubject(seen)
+            val a = aboveChoices(seen, seenScreen)
+            val b = aboveChoices(now, nowScreen)
+            val (short, long) = if (a.length <= b.length) a to b else b to a
+            return short.isNotEmpty() && long.endsWith(short.takeLast(300))
+        }
+
         private fun codePoints(s: String): List<String> = s.codePoints().toArray().map { String(Character.toChars(it)) }
 
         /** Whether a label read off the screen starts as the transcript's does. */

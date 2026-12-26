@@ -100,7 +100,7 @@ To see the list computer by computer, choose **Group by workspace** in the list'
 The iPhone app (in beta, through [TestFlight](https://testflight.apple.com/join/rSzrhtBH)) and the [Android app](https://alma.now/#download) pair with Alma on your computer and bring the same agents with them:
 
 - Read and answer every agent, and start new ones.
-- Get a push notification when an agent needs you.
+- Get a push notification when an agent needs you. For an approval it names the command and what it is for, with Allow and Deny under it.
 - **Remote Screen**: see and control the computer's screen from the phone, on macOS, Windows or Linux. A Mac needs Screen Recording and Accessibility allowed for Alma; GNOME and KDE on Wayland ask once, on the computer, to share the screen (turn on Allow Remote Interaction there).
 - **Simulator**: watch and drive an iOS Simulator or Android emulator running on that computer.
 

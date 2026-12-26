@@ -94,7 +94,7 @@ import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateDeps, typ
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { askTitle, PaneTurnTitles, readLatestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
-import { permissionPrompt } from './prompt';
+import { alertAsk, permissionPrompt } from './prompt';
 import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
@@ -2174,7 +2174,7 @@ export class HerdrService {
         if (this.isPaneSnoozed(change.pane_id)) return;
         const prompt = screenText !== null ? permissionPrompt(screenText) : null;
         const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
-        const what = prompt ? prompt.question : 'Needs your input';
+        const what = (screenText !== null && alertAsk(screenText)) || (prompt ? prompt.question : 'Needs your input');
         send({
             paneId: change.pane_id,
             ...alertText(change, snap, what, title),

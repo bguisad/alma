@@ -151,7 +151,7 @@ object AgentNotifications {
                     val screen = try { model.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
                     if (model.snapshot.pane(pane.id)?.agentStatus != AgentStatus.Blocked) return@launch
                     val prompt = screen?.let { PendingPrompt.parse(it) }
-                    val what = prompt?.question?.trim()?.takeIf { it.isNotEmpty() } ?: "Needs your input"
+                    val what = screen?.let { AlertAsk.of(it) } ?: prompt?.question?.trim()?.takeIf { it.isNotEmpty() } ?: "Needs your input"
                     val canAct = prompt != null && notificationKeys(true, prompt, prompt) != null && notificationKeys(false, prompt, prompt) != null
                     post(model, pane, what, screen.takeIf { canAct }, ring)
                 }
@@ -282,7 +282,9 @@ object AgentNotifications {
     private suspend fun answer(agents: AgentsModel, paneID: String, allow: Boolean, screen: String): Boolean {
         val seen = PendingPrompt.parse(screen) ?: return false
         val res = agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "visible", "format" to "text"))
-        val now = PendingPrompt.parse(res["read"]?.get("text")?.string ?: "") ?: return false
+        val text = res["read"]?.get("text")?.string ?: ""
+        val now = PendingPrompt.parse(text) ?: return false
+        if (!PendingPrompt.sameAsk(seen, screen, now, text)) return false
         val keys = notificationKeys(allow, seen, now) ?: return false
         agents.rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to keys))
         return true

@@ -100,7 +100,7 @@ Alma 用 Herdr Core 运行 Agent。如果你在 herdr TUI 里已经有对话，�
 iPhone 版（公测中，通过 [TestFlight](https://testflight.apple.com/join/rSzrhtBH) 安装）和 [Android 版](https://alma.now/zh/#download)与电脑上的 Alma 配对后，同样的 Agent 都会跟过来：
 
 - 阅读并回复每个 Agent，也能启动新的。
-- Agent 需要你时收到推送通知。
+- Agent 需要你时收到推送通知。需要你批准时，通知会写明要运行的命令和用途，并带有「允许」和「拒绝」。
 - **远程屏幕**：在手机上查看并操控电脑的屏幕，macOS、Windows、Linux 都支持。Mac 需要为 Alma 开启屏幕录制和辅助功能权限；GNOME 和 KDE 的 Wayland 桌面会在电脑上询问一次是否共享屏幕，请同时打开「允许远程交互」。
 - **模拟器**：查看并操作那台电脑上运行的 iOS 模拟器或 Android 模拟器。
 

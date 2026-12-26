@@ -805,6 +805,33 @@ struct PendingPrompt: Equatable, Sendable {
         String(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !"│┃║".unicodeScalars.contains($0) })
     }
 
+    /// What a screen shows above its choices, without spaces and frames;
+    /// from Codex's question on, which its transcript is above.
+    private static func aboveChoices(_ p: PendingPrompt, _ screen: String) -> String {
+        let lines = screen.components(separatedBy: "\n")
+        guard let first = p.options.first?.label else { return "" }
+        let cursors = CharacterSet(charactersIn: "❯›>").union(frame)
+        let at = lines.lastIndex { $0.range(of: #"^[\s│┃║]*(?:[❯›>]\s*)?1[.)]\s"#, options: .regularExpression) != nil }
+            ?? lines.lastIndex { String($0.unicodeScalars.drop { cursors.contains($0) }).hasPrefix(first) }
+        guard let at else { return "" }
+        let above = String(unspaced(lines[..<at].joined()).filter { !"─━═╌╭╮╰╯".contains($0) })
+        guard let codex = above.range(of: "Wouldyouliketo", options: .backwards) else { return above }
+        return String(above[codex.lowerBound...])
+    }
+
+    /// Whether two screens ask the same about the same command or change.
+    /// Claude Code asks "Do you want to proceed?" of every command, with
+    /// the same choices, so an answer from a notification also holds what
+    /// stood above them against what stands there now. One screen may show
+    /// less of it than the other.
+    static func sameAsk(_ seen: PendingPrompt, on seenScreen: String, _ now: PendingPrompt, on nowScreen: String) -> Bool {
+        guard now.isSameQuestion(as: seen) else { return false }
+        if seen.context?.command.trimmedNonEmpty != nil, now.context?.command.trimmedNonEmpty != nil { return now.isSameSubject(as: seen) }
+        let a = aboveChoices(seen, seenScreen), b = aboveChoices(now, nowScreen)
+        let (short, long) = a.count <= b.count ? (a, b) : (b, a)
+        return !short.isEmpty && long.hasSuffix(short.suffix(300))
+    }
+
     /// Whether a label read off the screen starts as the transcript's does.
     private static func sameStart(_ word: String, _ seen: String) -> Bool {
         let a = squeezed(word), b = squeezed(seen)
