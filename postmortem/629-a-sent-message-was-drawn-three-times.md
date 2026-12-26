@@ -129,6 +129,34 @@ On the desktop the bubble did rise, and then the page jumped under it:
 `TestE2EHdFirstMessage` plays it in a folder, in a worktree and with an agent that
 starts late, typing all the way, and reads every frame.
 
+### A message that couldn't be sent had none of it on the phones
+
+The bubble or chip was gone in one frame, and its words stood in the composer in
+the next. It goes back the way it came now (`BubbleHandover.leave`): the words
+leave the bubble, its fill goes, and they come down into the field, which has them
+from the start and shows them once they are there. What can't be put back as it was
+(a picture, a quote, a command) fades where it is. With motion reduced both ends
+only fade.
+
+The motion itself was simple. What was around it wasn't:
+
+- The composer was drawn once between the message leaving and its words being
+  back, empty: the reply chips and Ship came up for that moment, and the page
+  moved for them. On iOS that took three tries. The words are off the list of
+  what is coming back the moment they are taken, but in the field only an update
+  later. Now the composer notes which message it has in its field
+  (`AgentUnsent.last`) in the same update as the words, and goes by that.
+- On iOS the field narrows for the ✨ button as soon as it has words, and grows by
+  the lines it needs. Both were animated, so the words were aimed at a place that was
+  still changing and broke differently from frame to frame. The field stands as it
+  will be from the first frame, and only the card grows round it.
+- The first chip of the queue comes up from 96 % of its size. The words on their
+  way to it were set as wide as it was drawn and broke into a second line. They
+  are set as wide as it is laid out.
+- On Android the composer's card settled by a spring of its own inside the band
+  that settles by another, which chased it past its end and back. The band leaves
+  out what the card is doing itself (`SettledPart`).
+
 ## Checks
 
 `TestE2EHdcSendMotion*` plays each case and reads every frame: sent to a
@@ -145,10 +173,9 @@ and that the keyboard is handed on; `testNewChat*` plays it to the end. Android'
 `NewChatFramesTest` does so frame by frame: in a worktree and without, of several
 lines, failed and tried again, with motion reduced.
 
-## Not done
-
-A message that couldn't be sent still leaves the phones' chat without a motion
-of its own.
+A failed send: `notSent*` in `SendMotionFramesTest` (one line, several, with a
+picture, from the queue, at once, with motion reduced) and `testNotSent*` in
+`HerdrSendMotionUITests`, staged by `ALMA_DEV_HERDR_ECHO_FAIL`.
 
 ## Lesson
 

@@ -168,7 +168,12 @@ final class AgentUnsentTests: XCTestCase {
         XCTAssertEqual(draft.attachments.map(\.name), ["a.txt", "b.txt"])
         XCTAssertNotNil(AgentUnsent.newest(id, mac: nil))
         XCTAssertNil(AgentUnsent.newest(id, mac: "another-mac"))
+        let given = AgentUnsent.last(id, mac: nil)
+        XCTAssertEqual(given, AgentUnsent.newest(id, mac: nil))
         XCTAssertEqual(AgentUnsent.take(id, mac: nil).map(\.reason), ["no"])
         XCTAssertTrue(AgentUnsent.take(id, mac: nil).isEmpty)
+        // Taken isn't in the field yet: the composer still knows of it.
+        XCTAssertNil(AgentUnsent.newest(id, mac: nil))
+        XCTAssertEqual(AgentUnsent.last(id, mac: nil), given)
     }
 }

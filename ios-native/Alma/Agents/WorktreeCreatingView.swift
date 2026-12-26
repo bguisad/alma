@@ -305,6 +305,9 @@ final class WorktreeCreations {
                         c.steps.append(.init(index: c.steps.count, step: step))
                     }
                 }
+                // A tab made faster than the words come down waits for them:
+                // its page has them in their place, and they were seen twice.
+                await c.flight.down()
                 c.busy = false
                 guard let out else {
                     finish(c, failed: String(localized: "The computer didn't open the tab."))

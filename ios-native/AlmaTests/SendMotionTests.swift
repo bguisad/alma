@@ -242,6 +242,43 @@ final class SendMotionTests: XCTestCase {
         XCTAssertEqual(chip.going(to: row.offsetBy(dx: 0, dy: 60), in: .chat, toCome: 60, 0.5).box.minY, 565, accuracy: 0.01)
     }
 
+    /// The first of the queue comes up growing. Its words were set as wide as
+    /// it was drawn, and broke into a line more until it was there.
+    func testTheWordsAreSetAsTheChipIsLaidOut() {
+        let bubble = Look(box: CGRect(x: 180, y: 500, width: 190, height: 42), place: .chat)
+        let growing = CGRect(x: 203, y: 601, width: 144, height: 33)
+        let way = bubble.going(to: growing, laid: 150, in: .queue, 0.5)
+        XCTAssertEqual(way.chipWords, 150 - 24)
+        XCTAssertEqual(way.box.width, 167, "the bubble itself goes to what is there")
+        XCTAssertEqual(Look(box: growing, laid: 150, place: .queue).chipWords, 150 - 24)
+    }
+
+    /// A message that couldn't be sent: its words come out of the bubble and
+    /// end where the field has them.
+    func testTheWayBackEndsAsTheFieldHasTheWords() {
+        let field = BubbleHandover.End(box: CGRect(x: 64, y: 700, width: 250, height: 22), laid: 250, scrolled: 40)
+        for (place, box, inset) in [(BubbleHandover.Place.chat, CGRect(x: 180, y: 500, width: 190, height: 42), Look.bubbleInset),
+                                    (.queue, CGRect(x: 200, y: 600, width: 150, height: 34), Look.chipInset)] {
+            let look = Look(box: box, place: place)
+            let set = look.back(to: field, 0)
+            XCTAssertEqual(set.box, box, "it starts where it was")
+            XCTAssertEqual(set.inset, inset)
+            XCTAssertEqual(set.filled, 1)
+            let there = look.back(to: field, 1)
+            XCTAssertEqual(there.box, field.box)
+            XCTAssertEqual(there.inset, .zero)
+            XCTAssertEqual(there.bare, 1)
+            XCTAssertEqual(there.chip, 0)
+            XCTAssertEqual(there.filled, 0)
+            XCTAssertEqual(there.scrolled, 40)
+            XCTAssertEqual(there.fieldWords, 250, "in the field's own lines")
+            // Down first, then over; the pill gone before the words are there.
+            let half = look.back(to: field, 0.5), late = look.back(to: field, 0.8)
+            XCTAssertLessThan((box.minX - half.box.minX) / (box.minX - field.box.minX), 0.3)
+            XCTAssertLessThan(late.filled, 0.1)
+        }
+    }
+
     func testTheClockWaitsForTheRowAndNeverHangs() {
         let clock = BubbleHandoverClock()
         var now: TimeInterval = 10

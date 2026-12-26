@@ -3473,8 +3473,11 @@ final class AgentChatModel {
         [items.last { $0.kind == .user && !$0.queued }?.time, asked].compactMap { $0 }.max()
     }
 
-    /// The Mac didn't take it.
-    func unsend(_ id: String) {
+    /// The Mac didn't take it. `back`: its words are about to be the
+    /// field's again.
+    func unsend(_ id: String, back: Bool = false) {
+        guard let item = sending.first(where: { $0.id == id }) else { return }
+        handover.leave(.init(place: asChip.contains(id) ? .queue : .chat, key: id), text: item.text ?? "", back: back, flight: flight)
         sending.removeAll { $0.id == id }
     }
 

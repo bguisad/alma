@@ -10,16 +10,20 @@ import SwiftUI
 /// between them (`BubbleHandoverLayer`, over the page), its look going over
 /// to the other's as it goes. Down, the real one shows in the same frame.
 ///
+/// One the agent never got goes back the way it came: out of its bubble and
+/// into the field its words were written in, which has them already and
+/// shows them once they are there (`leave`).
+///
 /// Both ends move while it does (the page glides to its end, the band over
 /// the composer grows), so the end is asked for on every frame, as
 /// `SendFlight` asks for its own.
 @MainActor
 @Observable
 final class BubbleHandover {
-    enum Place: Hashable { case chat, queue }
+    enum Place: Hashable { case chat, queue, field }
 
-    /// One of the two places a message is drawn in. `key` is the message's
-    /// own, the same in both.
+    /// One of the places a message is drawn in. `key` is the message's own,
+    /// the same in all of them.
     struct Spot: Hashable {
         let place: Place
         let key: String
@@ -37,6 +41,21 @@ final class BubbleHandover {
         /// How wide its words are set, as a bubble and as a chip.
         var bubbleWords: CGFloat
         var chipWords: CGFloat
+        /// 1: the words alone, as the field has them.
+        var bare: CGFloat = 0
+        /// How wide the field sets them, and how far it has scrolled them up.
+        var fieldWords: CGFloat = 0
+        var scrolled: CGFloat = 0
+    }
+
+    /// Where a bubble goes to: the one there, or the words in the field.
+    struct End: Equatable {
+        /// In the window: of the words, as much of them as shows.
+        var box: CGRect
+        /// How wide it is laid out. One that comes up growing (the first of
+        /// the queue, `floatUp`) is drawn narrower, and its words don't fit.
+        var laid: CGFloat
+        var scrolled: CGFloat = 0
     }
 
     struct Move: Identifiable, Equatable {
@@ -71,6 +90,7 @@ final class BubbleHandover {
 
     /// The message at `from` is at `to` now. Called before either is drawn
     /// again, so the one that leaves is still on the page to be measured.
+    /// With Reduce Motion nothing goes anywhere (`flies`): both only fade.
     func move(from: Spot, to: Spot, text: String, flight: SendFlight) {
         guard isShown, let words = Self.words(text), SendFlight.flies(words), let look = look(at: from, flight: flight) else { return }
         if flight.hides(from.key) { flight.land() }
@@ -88,6 +108,39 @@ final class BubbleHandover {
             self?.land(id)
             if from.place == .queue { self?.left.remove(from.key) }
         }
+    }
+
+    /// The message at `from` surely never went, and is about to leave the
+    /// page. `back`: its words are the field's again, and go there. The rest
+    /// (a picture, a quote, a command) goes out where it is.
+    func leave(_ from: Spot, text: String, back: Bool, flight: SendFlight) {
+        if back {
+            move(from: from, to: .init(place: .field, key: from.key), text: text, flight: flight)
+            if hides(.init(place: .field, key: from.key)) { return }
+        }
+        // A chip goes out by itself (AgentQueuedStack).
+        guard isShown, from.place == .chat, !flight.hides(from.key), let view = view(at: from) else { return }
+        Self.fade(rowOf: view)
+    }
+
+    /// The words on their way into the field, which keeps them hidden.
+    var returning: Move? { moves.first { $0.to.place == .field } }
+
+    /// The row goes at once, and the ones after it with the page: what it
+    /// looked like stays among them for as long as it takes to go out.
+    private static func fade(rowOf view: UIView) {
+        let above = sequence(first: view, next: \.superview)
+        guard let cell = above.first(where: { $0 is UICollectionViewCell }), let list = cell.superview,
+              let picture = cell.snapshotView(afterScreenUpdates: false) else { return }
+        picture.frame = cell.frame
+        picture.isUserInteractionEnabled = false
+        picture.accessibilityElementsHidden = true
+        list.addSubview(picture)
+        let out = UIViewPropertyAnimator(duration: BubbleHandoverClock.out, controlPoint1: CGPoint(x: 0.23, y: 1), controlPoint2: CGPoint(x: 0.32, y: 1)) {
+            picture.alpha = 0
+        }
+        out.addCompletion { _ in picture.removeFromSuperview() }
+        out.startAnimation()
     }
 
     func hides(_ spot: Spot) -> Bool { moves.contains { $0.to == spot } }
@@ -114,19 +167,26 @@ final class BubbleHandover {
     }
 
     /// Where the bubble at `spot` is drawn now; nil while it isn't.
-    func frame(of spot: Spot) -> CGRect? {
-        for mark in marks[spot, default: []].reversed() {
-            if let view = mark.view, view.isOnPage, let frame = view.drawnFrame { return frame }
-        }
-        return nil
+    private func bubble(at spot: Spot) -> End? {
+        guard let view = view(at: spot), let box = view.drawnFrame else { return nil }
+        return End(box: box, laid: view.bounds.width)
+    }
+
+    /// Where `move` goes to, as it is drawn now; nil while it isn't there.
+    func end(of move: Move) -> End? {
+        guard move.to.place == .field else { return bubble(at: move.to) }
+        return (view(at: move.to) as? PastingTextView)?.shown(move.text)
+    }
+
+    private func view(at spot: Spot) -> UIView? {
+        marks[spot, default: []].last { $0.view?.isOnPage == true && $0.view?.drawnFrame != nil }?.view
     }
 
     private func look(at spot: Spot, flight: SendFlight) -> Look? {
         if let move = moves.first(where: { $0.to == spot }) { return drawn[move.id] ?? move.from }
         // Its words are still on their way from the composer: on from there.
         if flight.hides(spot.key), let drawn = flight.drawn { return Look(drawn, place: spot.place) }
-        guard let box = frame(of: spot) else { return nil }
-        return Look(box: box, place: spot.place)
+        return bubble(at: spot).map { Look(box: $0.box, laid: $0.laid, place: spot.place) }
     }
 
     func note(_ id: Int, _ look: Look) { drawn[id] = look }
@@ -143,16 +203,17 @@ extension BubbleHandover.Look {
     }
 
     @MainActor
-    init(box: CGRect, place: BubbleHandover.Place) {
+    init(box: CGRect, laid: CGFloat? = nil, place: BubbleHandover.Place) {
         self.box = box
+        let wide = laid ?? box.width
         switch place {
-        case .chat:
+        case .chat, .field:
             chip = 0
-            bubbleWords = box.width - Self.bubbleInset.width * 2
+            bubbleWords = wide - Self.bubbleInset.width * 2
             chipWords = bubbleWords * Self.chipType
         case .queue:
             chip = 1
-            chipWords = box.width - Self.chipInset.width * 2
+            chipWords = wide - Self.chipInset.width * 2
             bubbleWords = chipWords / Self.chipType
         }
     }
@@ -161,24 +222,50 @@ extension BubbleHandover.Look {
     /// in as it goes: here it is whole, round the words where they are.
     @MainActor
     init(_ drawn: SendFlight.Drawn, place: BubbleHandover.Place) {
-        let inset = place == .chat ? Self.bubbleInset : Self.chipInset
+        let inset = place == .queue ? Self.chipInset : Self.bubbleInset
         self.init(box: drawn.box.insetBy(dx: -inset.width * (1 - drawn.grown), dy: -inset.height * (1 - drawn.grown)), place: place)
         filled = drawn.filled
+    }
+
+    /// The room round the words.
+    var inset: CGSize {
+        let a = Self.bubbleInset, b = Self.chipInset
+        return CGSize(width: (a.width + (b.width - a.width) * chip) * (1 - bare), height: (a.height + (b.height - a.height) * chip) * (1 - bare))
+    }
+
+    /// `p` of the way back to the field, where the words are at `end`: the
+    /// way a send comes (SendFlightPath), the other way round. Down first,
+    /// then over to the field's side, with the pill gone from round them
+    /// before they are there.
+    func back(to end: BubbleHandover.End, _ p: CGFloat) -> Self {
+        func mix(_ a: CGFloat, _ b: CGFloat, _ p: CGFloat) -> CGFloat { a + (b - a) * p }
+        let words = box.insetBy(dx: inset.width, dy: inset.height), over = p * p * p
+        var out = self
+        out.chip = mix(chip, 0, p)
+        out.bare = 1 - SendFlightBubble.grown(1 - p)
+        out.filled = filled * SendFlightBubble.filled(1 - p)
+        out.fieldWords = end.laid
+        out.scrolled = end.scrolled * p
+        let at = CGRect(x: mix(words.minX, end.box.minX, over), y: mix(words.minY, end.box.minY, p),
+                        width: mix(words.width, end.box.width, over), height: mix(words.height, end.box.height, p))
+        out.box = at.insetBy(dx: -out.inset.width, dy: -out.inset.height)
+        return out
     }
 
     /// `p` of the way to the bubble at `end`. `toCome`: how far that one is
     /// still carried up by the page gliding to its end. It is aimed at where
     /// it is going, or the bubble would dip after it first.
-    func going(to end: CGRect, in place: BubbleHandover.Place, toCome: CGFloat = 0, _ p: CGFloat) -> Self {
+    func going(to end: CGRect, laid: CGFloat? = nil, in place: BubbleHandover.Place, toCome: CGFloat = 0, _ p: CGFloat) -> Self {
         func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
         let y = end.minY - toCome * (1 - p)
         var out = self
         out.box = CGRect(x: mix(box.minX, end.minX), y: mix(box.minY, y), width: mix(box.width, end.width), height: mix(box.height, end.height))
         out.chip = mix(chip, place == .queue ? 1 : 0)
         out.filled = mix(filled, 1)
+        let wide = laid ?? end.width
         switch place {
-        case .chat: out.bubbleWords = end.width - Self.bubbleInset.width * 2
-        case .queue: out.chipWords = end.width - Self.chipInset.width * 2
+        case .chat, .field: out.bubbleWords = wide - Self.bubbleInset.width * 2
+        case .queue: out.chipWords = wide - Self.chipInset.width * 2
         }
         return out
     }
@@ -216,6 +303,8 @@ final class BubbleHandoverClock {
     static let patience: TimeInterval = 0.1
     static let fade: TimeInterval = 0.12
     static let response = 0.3
+    /// What goes out without going anywhere.
+    static let out: TimeInterval = 0.18
 
     struct Time: Equatable {
         var p: CGFloat = 0
@@ -299,13 +388,13 @@ private struct MovingBubble: View {
     @State private var end = End()
 
     /// Where the end was last seen: held to if its row is gone.
-    private final class End { var box: CGRect? }
+    private final class End { var seen: BubbleHandover.End? }
 
     var body: some View {
         TimelineView(.animation) { context in
-            let _ = { if let box = handover.frame(of: move.to) { end.box = box } }()
-            let time = clock.tick(context.date.timeIntervalSinceReferenceDate, found: end.box != nil)
-            let look = end.box.map { move.from.going(to: $0, in: move.to.place, toCome: move.to.place == .chat ? toCome() : 0, time.p) } ?? move.from
+            let _ = { if let now = handover.end(of: move) { end.seen = now } }()
+            let time = clock.tick(context.date.timeIntervalSinceReferenceDate, found: end.seen != nil)
+            let look = end.seen.map { look(to: $0, time.p) } ?? move.from
             let _ = handover.note(move.id, look)
             let origin = layer.drawn?.origin ?? .zero
             BubbleHandoverFrame(text: move.text, look: look)
@@ -316,49 +405,81 @@ private struct MovingBubble: View {
                 }
         }
     }
+
+    private func look(to end: BubbleHandover.End, _ p: CGFloat) -> BubbleHandover.Look {
+        switch move.to.place {
+        case .field: move.from.back(to: end, p)
+        case .chat: move.from.going(to: end.box, laid: end.laid, in: .chat, toCome: toCome(), p)
+        case .queue: move.from.going(to: end.box, laid: end.laid, in: .queue, p)
+        }
+    }
 }
 
-/// The bubble part of the way between a message's and a chip's.
+/// The bubble part of the way between a message's, a chip's and the bare
+/// words in the field.
 struct BubbleHandoverFrame: View {
     let text: String
     let look: BubbleHandover.Look
 
     var body: some View {
-        let t = look.chip
+        let t = look.chip, bare = look.bare
         let small = BubbleHandover.Look.chipType
-        let from = BubbleHandover.Look.bubbleInset, to = BubbleHandover.Look.chipInset
-        let inset = CGSize(width: from.width + (to.width - from.width) * t, height: from.height + (to.height - from.height) * t)
-        let pill = RoundedRectangle(cornerRadius: Theme.Radius.bubble + (BubbleHandover.Look.chipRadius - Theme.Radius.bubble) * t, style: .continuous)
+        let inset = look.inset
+        let radius = (Theme.Radius.bubble + (BubbleHandover.Look.chipRadius - Theme.Radius.bubble) * t) * (1 - bare)
+        let pill = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack(alignment: .topLeading) {
-            // Set as the bubble has them and as the chip does, one over the
-            // other and drawn at the same size, so the letters stay put
-            // while one goes over into the other. Each gives way late: with
-            // both at a half, the words went pale on the way.
+            // Set as the bubble has them, as the chip does and as the field
+            // does, one over the other and drawn at the same size, so the
+            // letters stay put while one goes over into the other. Each gives
+            // way late: with both at a half, the words went pale on the way.
             LinkedText(text: text)
                 .font(.message)
                 .foregroundStyle(Theme.Bubble.userText)
                 .tint(Theme.Bubble.userText)
-                .frame(width: max(1, look.bubbleWords + 0.5), alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .scaleEffect(1 + (small - 1) * t, anchor: .topLeading)
-                .opacity(1 - t * t)
+                .set(look.bubbleWords, scale: 1 + (small - 1) * t)
+                .opacity((1 - t * t) * (1 - bare * bare))
             Text(text)
                 .font(.subheadline)
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(3)
-                .frame(width: max(1, look.chipWords + 0.5), alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .scaleEffect(1 + (1 / small - 1) * (1 - t), anchor: .topLeading)
-                .opacity(1 - (1 - t) * (1 - t))
+                .set(look.chipWords, scale: 1 + (1 / small - 1) * (1 - t))
+                .opacity((1 - (1 - t) * (1 - t)) * (1 - bare * bare))
+            if bare > 0 {
+                Text(text)
+                    .font(.message)
+                    .foregroundStyle(Color(uiColor: .label))
+                    .set(look.fieldWords, scale: 1 + (small - 1) * t)
+                    .opacity(1 - (1 - bare) * (1 - bare))
+            }
         }
-        .offset(x: inset.width, y: inset.height)
+        .offset(x: inset.width, y: inset.height - look.scrolled)
         .frame(width: max(1, look.box.width), height: max(1, look.box.height), alignment: .topLeading)
-        .clipShape(pill)
+        // The field's lines are longer than the bubble's.
+        .clipShape(Pill(radius: radius, beyond: bare * 60))
         .background {
             ZStack {
                 Color.clear.floatingChrome(pill, interactive: false).opacity(t * look.filled)
                 pill.fill(Theme.Bubble.user).opacity((1 - t) * look.filled)
             }
         }
+    }
+
+    /// The pill, reaching further out to both sides.
+    private struct Pill: Shape {
+        let radius: CGFloat
+        let beyond: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect.insetBy(dx: -beyond, dy: 0))
+        }
+    }
+}
+
+private extension View {
+    /// Set in lines `width` wide and drawn at `scale`.
+    func set(_ width: CGFloat, scale: CGFloat) -> some View {
+        frame(width: max(1, width + 0.5), alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .scaleEffect(scale, anchor: .topLeading)
     }
 }

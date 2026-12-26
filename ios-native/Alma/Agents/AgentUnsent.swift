@@ -26,6 +26,8 @@ enum AgentUnsent {
     }
 
     private static var waiting: [String: [Message]] = [:]
+    /// The last one given back to each field, taken or not.
+    private static var given: [String: UUID] = [:]
 
     static func giveBack(_ message: Message, to pane: String, mac: String?) {
         let draft = AgentComposerDrafts.load(pane, mac: mac)
@@ -34,6 +36,7 @@ enum AgentUnsent {
         AgentComposerDrafts.save(pane, text: inFront(words, of: draft.text), attachments: message.attachments + draft.attachments, mac: mac)
         AgentComposerDrafts.flush()
         waiting[MacScope.key(pane, mac), default: []].append(message)
+        given[MacScope.key(pane, mac)] = message.id
         Watched.changed(name(pane, mac))
     }
 
@@ -41,6 +44,14 @@ enum AgentUnsent {
     static func newest(_ pane: String, mac: String?) -> UUID? {
         Watched.read(name(pane, mac))
         return waiting[MacScope.key(pane, mac)]?.last?.id
+    }
+
+    /// The last one of all. A composer that has it in its field knows it by
+    /// this: `newest` is gone as soon as it is taken, and the field may be
+    /// drawn once more before the words are in it.
+    static func last(_ pane: String, mac: String?) -> UUID? {
+        Watched.read(name(pane, mac))
+        return given[MacScope.key(pane, mac)]
     }
 
     static func take(_ pane: String, mac: String?) -> [Message] {

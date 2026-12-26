@@ -146,6 +146,14 @@ final class SendFlight {
             field = nil
         }
     }
+
+    /// Returns with the words down, or in the time that takes at most.
+    func down() async {
+        let end = Date().addingTimeInterval(0.8)
+        while launch != nil, Date() < end {
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
 }
 
 /// The flight's bubble: what the row draws around its words.

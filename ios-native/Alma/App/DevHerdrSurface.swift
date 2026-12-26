@@ -46,6 +46,8 @@ import SwiftUI
 /// on, and what is sent meanwhile waits in its queue; it takes one in every
 /// few seconds, and has it in the transcript a moment before the queue
 /// lets it go. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
+/// ALMA_DEV_HERDR_ECHO_FAIL=<seconds>[:<word>]: a send is refused after that
+/// long, or only one with the word in it.
 /// With ALMA_DEV_HERDR_NEWTAB, the new chat's first message starts the agent
 /// in as many ms as ALMA_DEV_HERDR_WT_MS says (2400 by default), its steps
 /// told on the way, and opens as p3, which then echoes it.
@@ -1837,6 +1839,13 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             if Self.codex, method == "pane.read", paneID == "p5" {
                 let notes = lock.withLock { codexNotes }
                 json = ["result": ["read": ["text": .string((notes + ["› Ask Codex to do anything"]).joined(separator: "\n\n"))]]]
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
+            }
+            // ALMA_DEV_HERDR_ECHO_FAIL: the agent gets nothing.
+            if Self.echo, method == "agent.prompt", let fail = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO_FAIL"]?.split(separator: ":", maxSplits: 1),
+               let wait = fail.first.flatMap({ Double($0) }), fail.count == 1 || params?["text"]?.string?.contains(fail[1]) == true {
+                try? await Task.sleep(for: .seconds(wait))
+                json = ["error": ["message": "No such pane", "code": "gone"]]
                 return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
             }
             if Self.echo, method == "agent.prompt", let pane = params?["target"]?.string, let text = params?["text"]?.string {
