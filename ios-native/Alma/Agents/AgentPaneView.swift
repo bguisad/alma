@@ -531,6 +531,7 @@ extension AgentPaneView {
             } close: {
                 appsShown = false
             }
+            .background(BarAnchor(button: "agentApps"))
             .presentationCompactAdaptation(.popover)
         }
         .onChange(of: appsShown) { _, shown in
