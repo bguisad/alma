@@ -32,7 +32,7 @@ struct SimulatorPickerSheet: View {
                 } else if let error {
                     ContentUnavailableView("No Simulators", systemImage: "iphone.slash", description: Text(error))
                 } else if devices != nil {
-                    ContentUnavailableView("No Simulators", systemImage: "iphone.slash", description: Text("Install an iOS runtime in Xcode or an Android emulator on the computer."))
+                    ContentUnavailableView("No Simulators", systemImage: "iphone.slash", description: Text("Install an iOS runtime in Xcode, or create an emulator in Android Studio on the computer. Other Android emulators don't show here yet."))
                 } else {
                     ProgressView()
                 }
