@@ -1,6 +1,6 @@
 # 641: 网页版在 Safari 里每刷新一次，都要重新下载 42 MB
 
-日期：2026-12-27 · 平台：网页版（alma-server）· 版本：0.4.3107
+日期：2026-12-27 · 平台：网页版（alma-server）· 版本：0.4.3109
 
 ## 现象
 
@@ -57,7 +57,15 @@ Safari 是 iOS 模拟器里的真 Safari，Chrome 是 Chromium；没有在真手
 - 对照时发现旧网页版的普通代码一直是粗体：以前给浏览器注册字体时没写字重，同名的常规体和粗体互相覆盖，后注册的粗体赢了。现在写明字重（`third_party/mygo/internal/text/canvas_js.go`），普通代码是常规体，加粗的仍是粗体。
 - `electron/web-wasm.test.ts` 测 `?packed`；`cmd/almapack` 测试检查每个拿出来的文件都写进了页面。
 
+## 补记：0.4.3108 的 Linux 包没打出来
+
+服务端打包脚本（`scripts/build-server-package.ts`）最后会启动打好的服务端，在首页里找 `fetch("….wasm")` 来确认网页版能打开。这次把首页改成先从 IndexedDB 取，写法变成 `fetch(wasm)`，自检找不到就一直等到超时，两个 Linux 构建都失败，Windows 和 Linux 的发布也跟着跳过。0.4.3108 只发了 Mac，0.4.3109 补齐。
+
+自检改为只找引号里的 `.wasm` 文件名，再确认整份和 `?packed` 两种取法都有回应；首页里这个写法由 `TestWebPageListsItsFiles` 守着。
+
 ## 教训
+
+- 改首页之前要搜一遍谁在读它：打包脚本、发布脚本里的自检不在单元测试里，本地全绿不代表包打得出来。这类改动要在本地把 `pnpm package:server` 跑完。
 
 - 缓存有没有生效，要数服务端发了多少字节，看响应头看不出来。
 - Playwright 的 WebKit 不是 Safari。缓存这类由浏览器外壳决定的行为，要在真 Safari 上测；模拟器里的就行。
