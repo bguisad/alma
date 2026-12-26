@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -857,8 +858,9 @@ func botIDs(bs []BotProfile) []string {
 // still thinking (what they were writing is about the room before this
 // message), resets the room's counters, and wakes the members at once:
 // all of them, or only the ones it names when the router says it is meant
-// for them. Each still decides for itself whether to speak.
-func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string) error {
+// for them. Each still decides for itself whether to speak. messageID is
+// the saved message ("": the newest human one with that text).
+func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, messageID, text string) error {
 	room, err := o.GetRoom(ctx, threadID)
 	if err != nil || room == nil {
 		return err
@@ -911,9 +913,10 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 	// Routing is a model call: keep it off a caller that may be short-lived.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), roomRouteTimeout+2*time.Second)
 	defer cancel()
-	only := o.routeRoomMessage(rctx, host, room, members, text)
+	msg := roomHumanLine(host.RoomLog(rctx, threadID, 8), messageID, text)
+	only := o.routeRoomMessage(rctx, host, room, members, text, msg)
 	if only != nil {
-		if id := roomNewestHumanLine(host.RoomLog(rctx, threadID, 8), text); id != "" {
+		if id := msg.ID; id != "" {
 			o.mu.Lock()
 			if st.directed == nil {
 				st.directed = map[string][]string{}
@@ -938,15 +941,19 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 	return nil
 }
 
-// roomNewestHumanLine is the id of the newest human line with text.
-func roomNewestHumanLine(log []RoomLine, text string) string {
+// roomHumanLine is the human line saved as id, or with no id the newest one
+// with text; the zero line when log has none.
+func roomHumanLine(log []RoomLine, id, text string) RoomLine {
 	want := strings.TrimSpace(text)
-	for i := len(log) - 1; i >= 0; i-- {
-		if log[i].Kind == "human" && strings.TrimSpace(log[i].Text) == want {
-			return log[i].ID
+	for _, l := range slices.Backward(log) {
+		if l.Kind != "human" {
+			continue
+		}
+		if l.ID == id || id == "" && strings.TrimSpace(l.Text) == want {
+			return l
 		}
 	}
-	return ""
+	return RoomLine{}
 }
 
 func roomWakeList(members []BotProfile, only []string) string {

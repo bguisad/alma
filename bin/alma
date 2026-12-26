@@ -10397,6 +10397,7 @@ Without --squad: the squad of the project this folder is in.`;
                     .trim();
             const quiet = t => /^\(?\s*no output\s*\)?\.?$/i.test(t);
             const lines = [];
+            const authors = new Map(); // by row id and message id, the hidden ones too
             let hiddenCount = 0;
             for (const m of rows) {
                 let msg = m.message;
@@ -10406,6 +10407,12 @@ Without --squad: the squad of the project this folder is in.`;
                     if (typeof md === 'string') md = JSON.parse(md);
                 } catch {}
                 md = md || {};
+                let who = 'Owner';
+                if (msg?.role === 'assistant') {
+                    const ba = md.botAuthor;
+                    who = md.source === 'room-system' ? 'System' : ba?.slug ? `${ba.name || ba.slug} (@${ba.slug})` : 'Alma (@alma)';
+                }
+                for (const id of [m.id, msg?.id]) if (id) authors.set(id, who);
                 const text = textOf(msg);
                 if (!text) continue;
                 // Replies the room hid (passes, repeats) are not in the chat;
@@ -10415,13 +10422,19 @@ Without --squad: the squad of the project this folder is in.`;
                     hiddenCount++;
                     continue;
                 }
-                let who = 'Owner';
-                if (msg?.role === 'assistant') {
-                    const ba = md.botAuthor;
-                    who = md.source === 'room-system' ? 'System' : ba?.slug ? `${ba.name || ba.slug} (@${ba.slug})` : 'Alma (@alma)';
-                }
-                lines.push({ id: m.id, mid: msg?.id, at: m.createdAt || m.timestamp, who: hidden ? `${who} [hidden by the room: ${hidden}]` : who, text });
+                const cites = (Array.isArray(md.cites) ? md.cites : []).filter(c => c?.messageId && c.text);
+                const quotes = cites.length > 1 || cites.some(c => c.note) ? cites : md.replyTo?.messageId ? [md.replyTo] : [];
+                lines.push({ id: m.id, mid: msg?.id, at: m.createdAt || m.timestamp, who: hidden ? `${who} [hidden by the room: ${hidden}]` : who, text, quotes });
             }
+            // Whose message a line replies to, as the room's members are told.
+            const replying = l => {
+                const said = l.quotes.map(q => {
+                    const t = String(q.text || q.excerpt || '').replace(/\s+/g, ' ').trim();
+                    const by = authors.get(q.messageId) || authors.get(`${roomId}--${q.messageId}`) || 'an earlier message';
+                    return `${by} "${[...t].length > 120 ? `${[...t].slice(0, 120).join('')}…` : t || '(no text)'}"`;
+                });
+                return said.length ? `, replying to ${said.join(' and ')}` : '';
+            };
             let picked;
             let scope;
             let start = 0;
@@ -10454,7 +10467,7 @@ Without --squad: the squad of the project this folder is in.`;
             console.log(`Room ${roomId}: ${scope}. Times are local (${zone}).`);
             for (const l of picked) {
                 const t = full || l.text.length <= 400 ? l.text : `${l.text.slice(0, 400)}… [${l.text.length - 400} more characters; --full shows all]`;
-                console.log(`[${l.id}] ${when(l.at)}${l.who}: ${t}`);
+                console.log(`[${l.id}] ${when(l.at)}${l.who}${replying(l)}: ${t}`);
             }
             if (grep) {
                 if (olderMatches) console.log(`Earlier matches (${olderMatches}): alma room history ${roomId} --grep ${JSON.stringify(grep)} --limit ${limit} --before ${picked[0].id}`);

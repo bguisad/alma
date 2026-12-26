@@ -1723,7 +1723,7 @@ func roomHeldLine(l RoomLine, maxLen int) string {
 	if r := []rune(t); len(r) > maxLen {
 		t = string(r[:maxLen]) + "…"
 	}
-	return fmt.Sprintf("  [%s]: %s", roomLineLabel(l), t)
+	return fmt.Sprintf("  [%s]: %s", roomLineBrief(l, ""), t)
 }
 
 // roomHeldPostedWidth is how much of each post the HELD replies and the
@@ -1841,15 +1841,8 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 		lines = lines[len(lines)-roomDeltaMaxLines:]
 	}
 	for _, l := range lines {
-		label := roomLineLabel(l)
-		if l.Kind == "bot" && l.BotID == bot.ID {
-			label += " — you"
-		}
-		t := l.Text
-		if r := []rune(t); len(r) > 2000 {
-			t = string(r[:2000]) + "…"
-		}
-		fmt.Fprintf(&b, "[%s]: %s\n", label, t)
+		b.WriteString(roomLineFull(l, bot.ID, 2000))
+		b.WriteByte('\n')
 	}
 	if !fresh {
 		// The owner's message came in an earlier turn, and this shows only
@@ -1874,20 +1867,25 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 // ── Routing ─────────────────────────────────────────────────────────────
 
 const roomRouterSystem = `You route ONE message in a team chat where some teammates are AI agents.
-The message explicitly names one or more agents. Decide whether it is aimed at THEM, or at the room.
-Answer "me" when the named agents are the ones expected to act or reply — a direct request, an assignment, a question put to them.
-Answer "each" when the whole room is still expected to engage — an open question that merely cites someone, a broadcast, a roll call, a request for several independent opinions.
+The message names one or more agents, or replies to a message of theirs. Decide whether it is aimed at THEM, or at the room.
+Answer "me" when the named agents are the ones expected to act or reply — a direct request, an assignment, a question put to them, a reply that is about their message ("what?", "why?", "redo this").
+Answer "each" when the whole room is still expected to engage — an open question that merely cites someone, a reply whose words turn to everyone ("you all", "你们", "大家"), a broadcast, a roll call, a request for several independent opinions.
 When you are unsure, answer "each". Waking an extra agent costs tokens; failing to wake the right one loses the message.
 Respond ONLY with a single JSON object: {"responseMode": "me"|"each"}.`
 
 // routeRoomMessage is who a human message wakes: nil for everyone, else
-// the bots it names, when the router says it is aimed at them (Cumora
-// routing.ts: @all, no names, or everyone named → each; unsure → each).
-func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room *BotRoomSummary, members []BotProfile, text string) []string {
+// the bots it names, or with no names those whose messages it replies to,
+// when the router says it is aimed at them (Cumora routing.ts: @all, no
+// names, or everyone named → each; unsure → each). msg is the message's
+// line in the room, for what it replies to.
+func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room *BotRoomSummary, members []BotProfile, text string, msg RoomLine) []string {
 	if mentionsAll(text, members) {
 		return nil
 	}
 	named := ExtractMentionedBots(text, members, "", len(members), false)
+	if len(named) == 0 {
+		named = roomQuotedBots(msg, members)
+	}
 	if len(named) == 0 || len(named) >= len(members) {
 		return nil
 	}
@@ -1905,7 +1903,14 @@ func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room
 	if r := []rune(body); len(r) > 2000 {
 		body = string(r[:2000])
 	}
-	prompt := fmt.Sprintf("Named agents: %s\nOther agents in the room: %s\n\nMessage:\n%s", strings.Join(names, ", "), strings.Join(others, ", "), body)
+	replying := ""
+	for _, q := range msg.Quotes {
+		replying += fmt.Sprintf("\nIt replies to %s: > %s", q.label(""), q.passage())
+	}
+	if replying != "" {
+		replying += "\n"
+	}
+	prompt := fmt.Sprintf("Named agents: %s\nOther agents in the room: %s\n%s\nMessage:\n%s", strings.Join(names, ", "), strings.Join(others, ", "), replying, body)
 	rctx, cancel := context.WithTimeout(llmsession.With(ctx, room.ThreadID), roomRouteTimeout)
 	raw := host.SmallText(rctx, roomRouterSystem, prompt, "")
 	cancel()
@@ -2049,7 +2054,7 @@ func (o *Orchestrator) roomTriageInput(ctx context.Context, room *BotRoomSummary
 		if r := []rune(t); len(r) > 600 {
 			t = string(r[:600]) + "…"
 		}
-		label := roomLineLabel(l)
+		label := roomLineBrief(l, bot.ID)
 		if to, ok := directed[l.ID]; ok && l.Kind == "human" {
 			var slugs []string
 			for _, m := range room.Members {
@@ -2111,7 +2116,7 @@ func (o *Orchestrator) roomTriageInput(ctx context.Context, room *BotRoomSummary
 		if r := []rune(owner); len(r) > 400 {
 			owner = string(r[:400]) + "…"
 		}
-		out = append(out, "", "Task progress — the owner's newest message, then everything posted since it, in order:", "  [Owner (User)]: "+owner)
+		out = append(out, "", "Task progress — the owner's newest message, then everything posted since it, in order:", "  ["+roomLineBrief(log[h], bot.ID)+"]: "+owner)
 		posted, _ := roomPostedSinceOwner(log, bot.ID, 120, roomSinceOwnerMax)
 		if len(posted) == 0 {
 			out = append(out, "  (nothing posted since)")

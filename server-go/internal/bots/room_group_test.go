@@ -167,7 +167,7 @@ func (g *groupFixture) waitTurns(t *testing.T, n int) []string {
 func (g *groupFixture) owner(t *testing.T, text string) {
 	t.Helper()
 	g.host.human(text)
-	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, text); err != nil {
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "", text); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -677,10 +677,10 @@ func TestRoomRouterFailsOpen(t *testing.T) {
 	g.host.mu.Lock()
 	g.host.smallFn = func(string, string) string { return `{"responseMode":"me"}` }
 	g.host.mu.Unlock()
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@all @developer 看下"); only != nil {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@all @developer 看下", RoomLine{}); only != nil {
 		t.Fatalf("@all narrowed to %v", only)
 	}
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "大家看下"); only != nil {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "大家看下", RoomLine{}); only != nil {
 		t.Fatalf("a message naming nobody narrowed to %v", only)
 	}
 	g.host.mu.Lock()
@@ -690,13 +690,13 @@ func TestRoomRouterFailsOpen(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("router asked %d time(s) for @all / no names", calls)
 	}
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下"); only != nil {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下", RoomLine{}); only != nil {
 		t.Fatalf("unreadable route narrowed to %v", only)
 	}
 	g.host.mu.Lock()
 	g.host.smallFn = func(string, string) string { return `{"responseMode":"me"}` }
 	g.host.mu.Unlock()
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下"); !slices.Equal(only, []string{g.dev.ID}) {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下", RoomLine{}); !slices.Equal(only, []string{g.dev.ID}) {
 		t.Fatalf("route = %v, want developer", only)
 	}
 }

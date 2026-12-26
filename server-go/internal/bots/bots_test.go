@@ -737,7 +737,7 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 	}
 	host.mu.Unlock()
 	host.human("Let's plan the launch.")
-	if err := orch.OnUserMessage(ctx, room.ThreadID, "Let's plan the launch."); err != nil {
+	if err := orch.OnUserMessage(ctx, room.ThreadID, "", "Let's plan the launch."); err != nil {
 		t.Fatal(err)
 	}
 	waitForCondition(t, 2*time.Second, func() bool {
