@@ -183,6 +183,9 @@ export interface ACPSessionConfig {
     /** The agent as configured, before it was resolved to a local launch: what
      * runs on the host when cwd is an SSH project's (acp-remote-launch.ts). */
     agent?: { command: string; args: string[] };
+    /** cwd is known to be on this computer, even when an SSH project has the
+     * same path: its host is this very machine (remoteFolderIsHere). */
+    folderHere?: boolean;
     mcpServers: MCPServer[];
     requestThreadId?: string; // Thread that should receive approvals / tool updates
     authMethodId?: string; // Authentication method ID (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
@@ -421,7 +424,7 @@ export interface AgentLaunch {
  * tovelo).
  */
 export function agentLaunch(config: ACPSessionConfig): AgentLaunch {
-    const hostId = resolveHostIdForPath(config.cwd);
+    const hostId = config.folderHere ? null : resolveHostIdForPath(config.cwd);
     if (!hostId) {
         if (config.cwd && !fs.existsSync(config.cwd)) {
             throw new AcpAgentStartError(`The project folder ${config.cwd} is not on this computer, so the agent can't start in it.`);

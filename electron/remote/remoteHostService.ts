@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { databaseService } from '../database-sqlite';
 import type { RemoteHost } from '../database-schema';
 import { shq, remoteCdExpr, splitSshTarget } from './sshConfig';
@@ -539,6 +540,51 @@ export function resolveHostIdForPath(workspacePath: string): string | null {
     } catch {
         return null;
     }
+}
+
+/**
+ * What tells a folder on a machine from every other one: the machine's boot id
+ * and the folder's device and inode. A container shares its host's boot id, so
+ * only a folder mounted into it is the same there.
+ */
+export function folderIdentityScript(folder: string): string {
+    return `cd ${shq(folder)} || exit 1; cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.bootsessionuuid; stat -c %d:%i . 2>/dev/null || stat -f %d:%i .`;
+}
+
+/** Whether both answers of folderIdentityScript are whole, and the same. */
+export function sameFolderIdentity(here: string, there: string): boolean {
+    const [boot, inode, ...rest] = here.trim().split('\n');
+    return rest.length === 0 && /^[0-9a-f-]{36}$/i.test(boot) && /^\d+:\d+$/.test(inode ?? '') && here.trim() === there.trim();
+}
+
+const foldersHere = new Set<string>();
+
+/**
+ * Whether a remote workspace's folder is the one at the same path on this
+ * machine: its SSH host is the machine Alma runs on (Discord: ajian). False
+ * when that can't be told.
+ */
+export async function remoteFolderIsHere(hostId: string, folder: string): Promise<boolean> {
+    if (process.platform === 'win32' || !path.isAbsolute(folder)) return false;
+    try {
+        if (!fs.statSync(folder).isDirectory()) return false; // most remote folders end here, without a word to the host
+    } catch {
+        return false;
+    }
+    const key = `${hostId}\n${folder}`;
+    if (foldersHere.has(key)) return true;
+    const script = folderIdentityScript(folder);
+    try {
+        const [here, there] = await Promise.all([
+            promisify(execFile)('sh', ['-c', script], { timeout: 10_000 }),
+            execOnHost(hostId, script, { timeoutMs: 15_000 }),
+        ]);
+        if (!sameFolderIdentity(here.stdout, there.stdout)) return false;
+    } catch {
+        return false;
+    }
+    foldersHere.add(key);
+    return true;
 }
 
 /** Build the argv for running `git <args>` on the host inside cwd. */
