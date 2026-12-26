@@ -618,7 +618,7 @@ private fun AssistantText(text: String, id: String = "") {
 
 @Composable
 private fun UserBubble(item: HerdrChatItem) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    Row(Modifier.fillMaxWidth().goesOut(LocalAgentRowKey.current ?: item.id, on = item.id.startsWith("sending-")), horizontalArrangement = Arrangement.End) {
         // At most the width left after 48pt (a weighted Spacer is measured
         // last and would get nothing).
         Spacer(Modifier.width(48.dp))

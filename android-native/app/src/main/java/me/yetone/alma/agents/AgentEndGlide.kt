@@ -37,6 +37,11 @@ internal class AgentEndGlide {
      *  Float.MAX_VALUE with the last row off the page. */
     internal var gap: () -> Float = { 0f }
 
+    /** A row that went is not where it goes to yet, the field over the
+     *  composer: its room closes as the composer grows for it. A few frames
+     *  sooner and the page came down only to be pushed up again. */
+    internal var waits: () -> Boolean = { false }
+
     /** What [settled] saw last. */
     private var seen: List<AgentRow> = emptyList()
     private var since = 0L
@@ -107,11 +112,13 @@ internal class AgentEndGlide {
         var v = 0f
         var last = 0L
         var jumped = false
+        var waited = 0
         try {
             while (true) {
                 // The first frame of a row that came lays it out; the page
                 // moves from the next one on.
                 val go = withFrameNanos { now ->
+                    if (last == 0L && room > 0f && waited < WAIT && waits()) { waited += 1; return@withFrameNanos Next.Frame }
                     val dt = if (last == 0L) PageWay.FIRST else (now - last) / 1e9f
                     last = now
                     if (room <= 0f && (!following() || list.isScrollInProgress)) return@withFrameNanos Next.Done
@@ -172,6 +179,8 @@ internal class AgentEndGlide {
         const val SETTLED_NANOS = 600_000_000L
         /** Further than this share of the page it would be a run, not a glide. */
         const val FAR = 0.5f
+        /** Frames, for words that never get to the field. */
+        const val WAIT = 5
 
         fun change(before: List<AgentRow>, now: List<AgentRow>): Change {
             val last = before.lastOrNull()?.key ?: return Change.Other

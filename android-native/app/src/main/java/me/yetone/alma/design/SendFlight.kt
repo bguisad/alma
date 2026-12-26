@@ -184,6 +184,14 @@ data class SendFlightBubble(val insetX: Dp, val insetY: Dp, val radius: Dp, val 
         val start = IosFont.message.lineHeight.value / takeoff
         return ((start + (end.value - start) * p) * 4).roundToInt().div(4f).sp
     }
+
+    companion object {
+        /** How much of its padding the pill has, [p] of the way. */
+        fun grown(p: Float): Float = smoothstep(0.3f, 0.8f, p)
+
+        /** And of its fill. */
+        fun filled(p: Float): Float = smoothstep(0.25f, 0.6f, p)
+    }
 }
 
 /** A sent bubble the words fly into: hidden while they do, and telling the
@@ -322,8 +330,8 @@ private fun SendFlightWords(
                 val p = progress.value.coerceIn(0f, 1f)
                 // The pill comes in round the words once they are under
                 // way, and has its full padding by the time they arrive.
-                val grow = smoothstep(0.3f, 0.8f, p)
-                val shown = smoothstep(0.25f, 0.6f, p)
+                val grow = SendFlightBubble.grown(p)
+                val shown = SendFlightBubble.filled(p)
                 if (bare) return@drawBehind
                 val scale = bubble.scale(p)
                 val x = insetX * grow

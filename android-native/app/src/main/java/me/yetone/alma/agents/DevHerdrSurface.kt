@@ -217,8 +217,14 @@ internal object DevHerdrFixture {
                 val call = body?.let { JsonValue.parse(it) }
                 val params = call?.get("params")
                 if (call?.get("method")?.string == "agent.prompt" && params?.get("target")?.string == DevHerdrEcho.PANE) {
+                    val text = params["text"]?.string.orEmpty()
+                    DevHerdrEcho.fails(text)?.let { after ->
+                        kotlinx.coroutines.delay(after)
+                        return HttpResponse(200, mapOf("content-type" to "application/json"),
+                            JsonValue.of("error" to JsonValue.of("message" to "No such pane", "code" to "gone")).encoded())
+                    }
                     kotlinx.coroutines.delay(120)
-                    DevHerdrEcho.sent(params["text"]?.string.orEmpty())
+                    DevHerdrEcho.sent(text)
                     return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("result" to JsonValue.of("ok" to true)).encoded())
                 }
             }

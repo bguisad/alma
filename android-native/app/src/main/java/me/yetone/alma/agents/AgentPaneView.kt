@@ -135,6 +135,7 @@ import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
 import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.rememberSheetState
+import me.yetone.alma.design.SettledPart
 import me.yetone.alma.design.settlesHeight
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
@@ -818,7 +819,7 @@ private fun AgentChatView(
                     HerdrSendOutcome.of(e)
                 }
                 if (outcome is HerdrSendOutcome.NotSent) {
-                    model.unsend(shown)
+                    model.unsend(shown, back = true)
                     Haptics.notify(Haptics.Notify.Error)
                     AgentUnsent.giveBack(agents.pairingId, latestPane.id, AgentUnsent.Message(text, reason = outcome.reason))
                 } else {
@@ -913,7 +914,7 @@ private fun AgentChatView(
                 if (outcome is HerdrSendOutcome.NotSent) {
                     // The chat went back to before it: the message waits in
                     // the field (before anything typed since), to send again.
-                    model.unsend(shown)
+                    model.unsend(shown, back = true)
                     Haptics.notify(Haptics.Notify.Error)
                     AgentUnsent.giveBack(agents.pairingId, p.id, AgentUnsent.Message(message, reason = outcome.reason, focuses = true))
                 } else {
@@ -1392,6 +1393,7 @@ private fun AgentChatView(
         GoalLoopChipSlot(goalLoop, agents.goalLoopSkew, Modifier.align(Alignment.TopCenter).padding(top = barBottom - 2.dp), onClick = onGoalLoop)
 
         // Glass that floats over the transcript, as in Alma's own chats.
+        val composerPart = remember { SettledPart() }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 // Measured outside the safe-area padding: the transcript's
@@ -1400,7 +1402,7 @@ private fun AgentChatView(
                 .iosBottomSafeArea().imePadding()
                 // Kept to the bottom while it shrinks: top-aligned, a closing list
                 // lifted the tray and composer off the bottom edge for a moment.
-                .settlesHeight(LocalReduceMotion.current),
+                .settlesHeight(LocalReduceMotion.current, of = composerPart),
         ) {
             AnimatedVisibility(find.open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 AgentFindBar(find, model.hasOlder)
@@ -1577,7 +1579,7 @@ private fun AgentChatView(
             // Its top centre is where a send's wave leaves from.
             Box(Modifier.fillMaxWidth().sendRippleSource(ripple)) {
                 AgentComposer(
-                    agents, pane, model, lightbox,
+                    agents, pane, model, lightbox, composerPart,
                     offline = !agents.connected,
                     placeholder = if (lead.links?.lead?.active == true) me.yetone.alma.lead.LeadL.placeholder else "Message ${HerdrAccount.named(pane.agent?.let { capitalized(it) } ?: "agent", pane.accountName)}",
                     replies = if (turnBusy || onItsWay) emptyList() else AgentReplies.chips(suggestion, turnReplies?.takeIf { it.first == lastTurnKey }?.second.orEmpty()),
@@ -1681,6 +1683,7 @@ private fun AgentTranscript(
         return (last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)).toFloat()
     }
     glide.gap = { endGap() }
+    glide.waits = { model.handover.run { returning?.let { end(it) == null } == true } }
     val atBottom by remember { derivedStateOf { glide.on || endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
@@ -2034,7 +2037,7 @@ private fun AgentTranscript(
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset, { glide.rising }) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().interactiveKeyboardDismiss()
+            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset, { glide.rising }) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().rowsGoingOut(model.handover) { glide.toCome() }.interactiveKeyboardDismiss()
                 // A mouse wheel or trackpad scroll upward disengages auto-follow
                 // on the first notch without emitting DragInteraction.Start.
                 .pointerInput(list) {
@@ -3425,6 +3428,8 @@ private fun AgentComposer(
     chat: AgentChatModel? = null,
     /** Carries an image annotated in the viewer to this field. */
     lightbox: Lightbox? = null,
+    /** Its height in the band it stands in. */
+    part: SettledPart? = null,
     /** The computer doesn't answer: a draft can be written, not sent. */
     offline: Boolean = false,
     placeholder: String = "Message",
@@ -3569,6 +3574,7 @@ private fun AgentComposer(
             draftFocus += 1
         }
     }
+    var cameBack by remember { mutableStateOf<AgentWordsBack?>(null) }
     val latestText by rememberUpdatedState(text)
     val latestQuotes by rememberUpdatedState(quotes)
     // Words the agent never got, in front of what the field holds now; of
@@ -3589,6 +3595,9 @@ private fun AgentComposer(
             }
         }
         val last = back.lastOrNull() ?: return@LaunchedEffect
+        back.filter { it.text.isNotEmpty() }.takeIf { stash == null && it.isNotEmpty() }?.let {
+            cameBack = AgentWordsBack((cameBack?.id ?: 0) + 1, it.last().text)
+        }
         say(last)
         if (last.focuses && stash == null) draftFocus += 1
     }
@@ -3823,7 +3832,7 @@ private fun AgentComposer(
                     HerdrSendOutcome.of(e)
                 }
                 if (outcome is HerdrSendOutcome.NotSent) {
-                    if (shown != null) chat?.unsend(shown)
+                    if (shown != null) chat?.unsend(shown, back = attached.isEmpty() && quoted.isEmpty())
                     Haptics.notify(Haptics.Notify.Error)
                     AgentUnsent.giveBack(
                         pairingId, pane.id,
@@ -3959,7 +3968,7 @@ private fun AgentComposer(
     }
 
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy(), alignment = Alignment.BottomCenter),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).settlesHeight(LocalReduceMotion.current, part),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // A send the chat makes by itself later (HerdrScheduledSend): what
@@ -4033,7 +4042,9 @@ private fun AgentComposer(
                 }
             }
         }
-        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quotes.isEmpty()
+        // Not for the one frame a message that didn't go takes to come back
+        // into the box: they came up and went again, the page with them.
+        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quotes.isEmpty() && unsent == null
         // Whether the chips leave room at their end for the scroll-to-bottom
         // arrow: measured, the chips' width against the row's.
         var chipRoom by remember { mutableStateOf(false) }
@@ -4099,7 +4110,7 @@ private fun AgentComposer(
         val shownError = error
         val shownNotice = notice
         if (shownError != null) {
-            T(shownError, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
+            T(shownError, IosFont.caption, Theme.Text.destructive, Modifier.fadesIn().fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
         } else if (shownNotice != null) {
             T(shownNotice, IosFont.caption, Theme.Text.secondary, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
             LaunchedEffect(shownNotice) {
@@ -4160,8 +4171,9 @@ private fun AgentComposer(
                 val showOptimizeUndo = dictationIdle && !sending && promptOptimizer.canUndo
                 val trailingOptDp = (if (showOptimize) 30.dp else 0.dp) + (if (showOptimizeUndo) 30.dp else 0.dp)
                 Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
-                    AgentComposerField(
+                    CompositionLocalProvider(LocalBubbleHandover provides chat?.handover) { AgentComposerField(
                         text = text,
+                        cameBack = cameBack,
                         onTextChange = { text = it },
                         placeholder = if (editing != null) "Edit message" else placeholder,
                         modifier = Modifier.fillMaxWidth()
@@ -4187,7 +4199,7 @@ private fun AgentComposer(
                         onFocusLost = { if (listShown) slashClosed = true },
                     ) { images ->
                         for (image in images.take(6)) scope.launch { attach(image) }
-                    }
+                    } }
                     if (showOptimize || showOptimizeUndo) {
                         Row(
                             Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 6.dp),

@@ -165,6 +165,7 @@ class NewChatFramesTest {
         val app = AppModel()
         app.useBackendForTesting(mac, asBackend = true)
         val agents = AgentsModel(mac, CoroutineScope(SupervisorJob() + Dispatchers.Main))
+        emptyBox(agents)
         ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             val path = NavPath()
             var steps = Channel<WorktreeStep?>(Channel.UNLIMITED)

@@ -21,12 +21,20 @@ import me.yetone.alma.support.JsonValue
  * taken in after the turn, the transcript a moment before the queue lets it
  * go. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
  * ALMA_DEV_HERDR_ECHO_BUSY=<s>: how long the first turn goes on.
+ * ALMA_DEV_HERDR_ECHO_FAIL=<s>[:<word>]: a message (with the word in it) is
+ * refused after that long.
  * (iOS: echoQueue in App/DevHerdrSurface.swift.)
  */
 internal object DevHerdrEcho {
     const val PANE = "p3"
     val on: Boolean get() = DevFlags.env("ALMA_DEV_HERDR_ECHO") == "queue"
     val fresh: Boolean get() = DevFlags.env("ALMA_DEV_HERDR_ECHO_NEW") == "1"
+
+    /** How long until `text` is refused, in ms; null for one that goes. */
+    fun fails(text: String): Long? {
+        val (after, word) = (DevFlags.env("ALMA_DEV_HERDR_ECHO_FAIL") ?: return null).let { it.substringBefore(":") to it.substringAfter(":", "") }
+        return after.toDoubleOrNull()?.takeIf { word in text }?.let { (it * 1000).toLong() }
+    }
 
     /** The pane's status changed: the list is to be told. */
     var onStatus: () -> Unit = {}

@@ -7,18 +7,20 @@ import android.view.Choreographer
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +40,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** What another test left written in p3's box (a message that didn't go is
+ *  put back there, and the box is kept) would be in it as the page opens. */
+internal fun emptyBox(agents: AgentsModel) = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+    AgentComposerDrafts.save(agents.pairingId, "p3", "", emptyList())
+}
+
 /** The dev page's Mac, whose p3 says what the test has it say. */
 internal class SayingMac(private val said: List<JsonValue>) : Backend {
     // Not `by`: its own get and post would go past what is below.
@@ -48,10 +56,17 @@ internal class SayingMac(private val said: List<JsonValue>) : Backend {
     override suspend fun shutdown() {}
     private val all = Channel<SocketMessage>(Channel.UNLIMITED)
     @Volatile var opened = false
+    /** The agent gets nothing: what is sent is refused once this is done. */
+    @Volatile var refusal: CompletableDeferred<Unit>? = null
     private var end = 4000
     override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse = when {
         path.startsWith("/api/herdr/chat") -> ok(JsonValue.of("session_id" to "s", "page" to JsonValue.of("start" to 0, "end" to end, "items" to said)))
-        path == "/api/herdr/rpc" -> ok(JsonValue.of("result" to JsonValue.of("ok" to true)))
+        path == "/api/herdr/rpc" -> {
+            val no = refusal.takeIf { body?.decodeToString()?.contains("agent.prompt") == true }
+            no?.await()
+            ok(if (no != null) JsonValue.of("error" to JsonValue.of("message" to "No such pane", "code" to "gone"))
+                else JsonValue.of("result" to JsonValue.of("ok" to true)))
+        }
         else -> base.request(method, path, headers, body)
     }
     private fun ok(j: JsonValue) = HttpResponse(200, mapOf("content-type" to "application/json"), j.encoded())
@@ -92,6 +107,7 @@ class SendMotionFramesTest {
         private val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("send-frames")!!
         private var n = 0
         private var event = ""
+        var leap = LEAP
         /** Each message followed, by its key, and where it was. */
         private val last = LinkedHashMap<String, Seen?>()
         private val wrong = ArrayList<String>()
@@ -111,14 +127,22 @@ class SendMotionFramesTest {
             val chip = BubbleHandover.Spot(BubbleHandover.Place.Queue, key)
             val flying = model.flight.hides(key)
             if (flying) model.flight.drawn?.let { out += Seen("flight", it.box) }
-            for (s in listOf(chat, chip)) model.handover.lookGoing(s)?.let { out += Seen("move", it.box) }
+            val field = BubbleHandover.Spot(BubbleHandover.Place.Field, key)
+            for (s in listOf(chat, chip, field)) model.handover.lookGoing(s)?.let { out += Seen("move", it.box) }
             val inChat = AgentRow.rows(AgentChatGroup.grouping(model.items), model.chatSending, model.sentAs).any { it.key == key }
             if (inChat && !flying && !model.handover.hides(chat)) model.handover.frame(chat)?.let { out += Seen("row", it) }
             if (!inChat && !flying && !model.handover.hides(chip) && key !in model.handover.left) model.handover.frame(chip)?.let { out += Seen("chip", it) }
+            // Back where it was written.
+            if (model.sending.none { it.id == key } && !model.handover.hides(field)) said[key]?.let { model.handover.field?.invoke(it) }?.let { out += Seen("field", it.box) }
+            // The row going out, until the field has the words.
+            if (out.isEmpty()) model.handover.goingOut.firstOrNull()?.let { out += Seen("ghost", Rect(it.at, Size(it.layer.size.width.toFloat(), it.layer.size.height.toFloat()))) }
             return out
         }
 
         fun follow(key: String) { last[key] = null }
+
+        /** Who drew [key] last. */
+        fun where(key: String): String? = last[key]?.by
 
         fun frames(count: Int, what: String) {
             event = what
@@ -143,16 +167,16 @@ class SendMotionFramesTest {
                 val one = all.singleOrNull()
                 if (all.size != 1) wrong += "$event, frame $n: ${key.takeLast(4)} is drawn ${all.size} times ${all.map { it.by }}"
                 if (still) {
-                    if (one != null) stood.getOrPut("$event, ${key.takeLast(4)}") { LinkedHashSet() } += one.box.bottom.toInt()
+                    if (one != null && one.by != "ghost") stood.getOrPut("$event, ${key.takeLast(4)}") { LinkedHashSet() } += one.box.bottom.toInt()
                     if (all.any { it.by == "flight" || it.by == "move" }) wrong += "$event, frame $n: ${key.takeLast(4)} moves with motion reduced"
-                } else if (was != null && one != null) {
+                } else if (was != null && one != null && was.by != "ghost" && one.by != "ghost") {
                     // By its foot and its right edge, which every form of it
                     // has; words still in flight are as wide as the field at
                     // first, and go by where they start.
                     val flies = was.by == "flight" && one.by == "flight"
                     val dy = abs(one.box.bottom - was.box.bottom) / density
                     val dx = (if (flies) abs(one.box.left - was.box.left) else abs(one.box.right - was.box.right)) / density
-                    val far = if (flies) FLIGHT else LEAP
+                    val far = if (flies) FLIGHT else leap
                     if (dy > far || dx > far) wrong += "$event, frame $n: ${key.takeLast(4)} leaps ${dx.toInt()}, ${dy.toInt()} dp (${was.by} to ${one.by})"
                 }
                 last[key] = one ?: was
@@ -171,7 +195,8 @@ class SendMotionFramesTest {
         fun type(text: String) {
             typed = text
             rule.mainClock.autoAdvance = true
-            rule.onNode(hasSetTextAction()).performTextInput(text)
+            // What a test before this one left is the draft.
+            rule.onNode(hasSetTextAction()).performTextReplacement(text)
             rule.waitForIdle()
             // The keyboard comes up in its own time.
             Thread.sleep(700)
@@ -209,6 +234,7 @@ class SendMotionFramesTest {
         val app = AppModel()
         app.useBackendForTesting(mac, asBackend = true)
         val agents = AgentsModel(mac, CoroutineScope(SupervisorJob() + Dispatchers.Main))
+        emptyBox(agents)
         ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 agents.devShow(DevHerdrFixture.here())
@@ -282,6 +308,53 @@ class SendMotionFramesTest {
         mac.queue()
         frames(40, "the last taken in")
         assertTrue(model.waiting.isEmpty())
+    }
+
+    /** The agent never got it: out of its bubble, back into the field. */
+    @Test fun notSent() = page("notsent", long) { refused("Move it up a line") }
+
+    @Test fun notSentOfSeveralLines() = page("notsentlines", long) {
+        refused("First the list's layout.\nThen the composer, which is to stay where it is while the page goes up under it.\nThen the notes.")
+    }
+
+    /** Refused while its words are still on their way up. */
+    @Test fun notSentAtOnce() = page("notsentatonce", long) { refused("Move it up a line", after = 7) }
+
+    @Test fun notSentWithMotionReduced() = page("notsentstill", long, still = true) { refused("Move it up a line") }
+
+    /** One that waits as a chip goes back from there. */
+    @Test fun notSentToOneAtWork() = page("notsentchip", long) {
+        type("Then the release notes")
+        press()
+        frames(30, "sent")
+        mac.queue("q1" to "Then the release notes")
+        frames(40, "waits")
+        refused("And the changelog")
+    }
+
+    /** A bubble with more in it than words goes out where it is. */
+    @Test fun notSentWithAPicture() = page("notsentpicture", long) {
+        // It comes in with the page, and the page has all of its height to go.
+        leap = 30f
+        refused("/tmp/a.png Look at the list's end")
+    }
+
+    private fun Page.refused(text: String, after: Int = 40) {
+        val no = CompletableDeferred<Unit>()
+        mac.refusal = no
+        type(text)
+        val id = press()
+        frames(after, "sent")
+        no.complete(Unit)
+        // Its answer comes by way of another thread.
+        for (i in 0 until 60) {
+            frames(1, "refused")
+            if (model.sending.none { it.id == id }) break
+        }
+        assertTrue("still being sent", model.sending.none { it.id == id })
+        frames(50, "refused")
+        assertEquals("the words are in the field", "field", where(id))
+        assertTrue(model.handover.goingOut.isEmpty() && model.handover.moves.isEmpty())
     }
 
     private companion object {

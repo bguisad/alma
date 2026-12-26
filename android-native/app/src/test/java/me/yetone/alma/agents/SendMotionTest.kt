@@ -1,5 +1,6 @@
 package me.yetone.alma.agents
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.cancelAndJoin
@@ -291,6 +292,28 @@ class SendMotionTest {
         assertEquals("and starts where it was", chip.box, chip.going(row, BubbleHandover.Place.Chat, 0f, 0f, shape).box)
         // The page still has 60 to go up: aimed at where the row will be.
         assertEquals(565f + 0f, chip.going(row.translate(0f, 60f), BubbleHandover.Place.Chat, 60f, 0.5f, shape).box.top, 0.01f)
+    }
+
+    @Test fun theWayBackEndsAsTheFieldHasTheWords() {
+        val field = BubbleHandover.End(Rect(64f, 700f, 314f, 722f), scrolled = 40f)
+        for ((place, box) in listOf(BubbleHandover.Place.Chat to Rect(180f, 500f, 370f, 542f), BubbleHandover.Place.Queue to Rect(200f, 600f, 350f, 634f))) {
+            val look = BubbleHandover.Look.of(box, place, shape)
+            val set = look.back(field, 0f, shape)
+            assertEquals("it starts where it was", box, set.box)
+            assertEquals(shape.inset(place), set.inset(shape))
+            assertEquals(1f, set.filled)
+            val there = look.back(field, 1f, shape)
+            assertEquals(field.box, there.box)
+            assertEquals(Offset.Zero, there.inset(shape))
+            assertEquals(1f, there.bare)
+            assertEquals(0f, there.chip)
+            assertEquals(0f, there.filled)
+            assertEquals(40f, there.scrolled)
+            // Down first, then over; the pill gone before the words are there.
+            val half = look.back(field, 0.5f, shape)
+            assertTrue((box.left - half.box.left) / (box.left - field.box.left) < 0.3f)
+            assertTrue(look.back(field, 0.8f, shape).filled < 0.1f)
+        }
     }
 
     @Test fun theClockWaitsForTheRowAndNeverHangs() {

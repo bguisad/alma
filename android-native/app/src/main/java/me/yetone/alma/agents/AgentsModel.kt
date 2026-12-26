@@ -3211,8 +3211,15 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             is Phase.Unavailable -> p.code == "transcript_not_found" || p.code == "no_agent_session"
         }
 
-    /** The computer didn't take it. */
-    fun unsend(id: String) = drop(setOf(id))
+    /** The computer didn't take it. [back]: its words alone go back to the
+     *  field, which is given them in the same turn. */
+    fun unsend(id: String, back: Boolean = false) {
+        sending.firstOrNull { it.id == id }?.let {
+            val place = if (id in asChip) BubbleHandover.Place.Queue else BubbleHandover.Place.Chat
+            handover.leave(BubbleHandover.Spot(place, id), it.text ?: "", back, flight)
+        }
+        drop(setOf(id))
+    }
 
     /** When a message last went to the agent at rest. */
     private var asked: java.time.Instant? = null

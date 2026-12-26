@@ -74,29 +74,41 @@ internal class PageWay {
     }
 }
 
+/** How tall a part of a band is drawn, one that goes to its height by itself. */
+internal class SettledPart { var height = 0 }
+
 /**
  * A band that stands on its foot and goes to a new height by a [PageWay], as
  * animateContentSize does by a spring and a first frame of its own.
+ *
+ * [part]: a part of another band. [of]: the part in this one, whose way is
+ * the band's too. Going after it by a way of its own, the band came twice as
+ * late as the page it stands on.
  */
-internal fun Modifier.settlesHeight(still: Boolean): Modifier = clipToBounds().then(SettlesHeightElement(still))
+internal fun Modifier.settlesHeight(still: Boolean, part: SettledPart? = null, of: SettledPart? = null): Modifier =
+    clipToBounds().then(SettlesHeightElement(still, part, of))
 
-private data class SettlesHeightElement(val still: Boolean) : ModifierNodeElement<SettlesHeightNode>() {
-    override fun create() = SettlesHeightNode(still)
-    override fun update(node: SettlesHeightNode) { node.still = still }
+private data class SettlesHeightElement(val still: Boolean, val part: SettledPart?, val of: SettledPart?) : ModifierNodeElement<SettlesHeightNode>() {
+    override fun create() = SettlesHeightNode(still, part, of)
+    override fun update(node: SettlesHeightNode) { node.still = still; node.part = part; node.of = of }
     override fun InspectorInfo.inspectableProperties() { name = "settlesHeight" }
 }
 
-private class SettlesHeightNode(var still: Boolean) : Modifier.Node(), LayoutModifierNode {
+private class SettlesHeightNode(var still: Boolean, var part: SettledPart?, var of: SettledPart?) : Modifier.Node(), LayoutModifierNode {
     private val way = PageWay()
     private var run: Job? = null
     private var height = -1
+    private var ofHeight = 0
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val p = measurable.measure(constraints)
-        if (still) way.rest() else if (height >= 0) way.off((height - p.height).toFloat())
+        val its = of?.height ?: 0
+        if (still) way.rest() else if (height >= 0) way.off((height - ofHeight - p.height + its).toFloat())
         height = p.height
+        ofHeight = its
         if (way.left != 0f && run?.isActive != true) run = PageWay.run(coroutineScope, { listOf(way) }) { if (isAttached) invalidateMeasurement() }
         val h = (p.height + way.left.roundToInt()).coerceIn(constraints.minHeight, constraints.maxHeight)
+        part?.height = h
         return layout(p.width, h) { p.place(0, h - p.height) }
     }
 
