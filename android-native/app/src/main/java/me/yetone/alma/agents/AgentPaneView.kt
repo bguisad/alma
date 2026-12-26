@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1476,7 +1477,11 @@ private fun AgentChatView(
             AnimatedVisibility(showsSnoozeRecovery, enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentSnoozeRecoveryBar(pane, agents, model)
             }
-            AnimatedVisibility(showsBanner, enter = floatUpEnter(), exit = floatUpExit()) {
+            // Measured after everything under it: a question with many choices
+            // took the height first, and with the keyboard up the composer was
+            // left one line, its placeholder over its buttons. The card has
+            // what is left, and scrolls inside.
+            AnimatedVisibility(showsBanner, Modifier.weight(1f, fill = false), enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentPromptBanner(
                     agents, pane, notSent,
                     pending = pendingCalls,
@@ -1491,6 +1496,7 @@ private fun AgentChatView(
                     onChat = { composerFocus += 1 },
                     pageScope = pageScope,
                     optionKey = optionKey,
+                    ceiling = top + 12.dp,
                 )
             }
             AnimatedVisibility(showsTray, enter = floatUpEnter(), exit = floatUpExit()) {
@@ -2802,6 +2808,9 @@ internal fun AgentPromptBanner(
     pageScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
     /** Set while shown: picks an option by its number (⌘1–⌘3). */
     optionKey: MutableState<((String) -> Boolean)?>? = null,
+    /** How far down from the page's top the header reaches: the card stops
+     *  short of it, and scrolls. */
+    ceiling: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
     /** The question as read off the screen. */
@@ -2850,7 +2859,12 @@ internal fun AgentPromptBanner(
     LaunchedEffect(imeUp, editing) {
         if (editing == null) imeSeen = false
         else if (imeUp) imeSeen = true
-        else if (imeSeen) stopEditing()
+        else if (imeSeen) {
+            // The row tapped again while the keyboard was still going: it
+            // comes straight back, and this wait ends with it.
+            delay(250)
+            stopEditing()
+        }
     }
 
     /** The screen, or a failure a few seconds on: a read stuck behind a
@@ -3139,12 +3153,13 @@ internal fun AgentPromptBanner(
         lastQuestion = q
     }
 
-    Column(
+    PromptCardLayout(
+        spacing = 10.dp,
+        ceiling = ceiling,
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
             .floatingChrome(RoundedCornerShape(24.dp))
             .padding(14.dp)
             .animateContentSize(Motion.settleSize, alignment = Alignment.BottomCenter),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AgentStatusDot(AgentStatus.Blocked)
@@ -3230,9 +3245,12 @@ internal fun AgentPromptBanner(
         // that row alone: with every choice and the context still there, the
         // keyboard covered the rows below it and the Submit button.
         val edit = PendingEdit.of(pending)
-        if (editing == null) {
-            if (edit != null) EditPreview(edit)
-            else prompt?.context?.let { PromptContextView(it) { showScreen = true } }
+        val context = prompt?.context
+        if (editing == null && (edit != null || context != null)) {
+            Box(Modifier.layoutId(PromptCardScrolls.About).fillMaxWidth().verticalScroll(remember(prompt?.question) { ScrollState(0) })) {
+                if (edit != null) EditPreview(edit)
+                else if (context != null) PromptContextView(context) { showScreen = true }
+            }
         }
         val p = prompt
         if (optionKey != null) {
@@ -3249,89 +3267,94 @@ internal fun AgentPromptBanner(
             DisposableEffect(optionKey) { onDispose { optionKey.value = null } }
         }
         if (p != null) {
-            p.options.forEachIndexed { index, option ->
-                if (editing != null && editing != option.number) return@forEachIndexed
-                key(option.id) {
-                    val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
-                    val px = with(LocalDensity.current) { 8.dp.roundToPx() }
-                    // 25ms a row, capped after a dozen: a long list doesn't keep
-                    // its last rows waiting.
-                    val wait = 25 * minOf(index, 12)
-                    AnimatedVisibility(
-                        appear,
-                        enter = slideInVertically(tween(260, wait, Motion.enter)) { px } + fadeIn(tween(260, wait, Motion.enter)),
-                    ) {
-                        val selected = option.selected || chosen == option.number
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .pressable {
-                                    Haptics.selection()
-                                    choose(index, p)
-                                }
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) Theme.accent.copy(alpha = 0.16f) else Theme.Text.primary.copy(alpha = 0.06f))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Column(
+                Modifier.layoutId(PromptCardScrolls.Choices).fillMaxWidth().verticalScroll(remember(p.question) { ScrollState(0) }),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                p.options.forEachIndexed { index, option ->
+                    if (editing != null && editing != option.number) return@forEachIndexed
+                    key(option.id) {
+                        val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
+                        val px = with(LocalDensity.current) { 8.dp.roundToPx() }
+                        // 25ms a row, capped after a dozen: a long list doesn't keep
+                        // its last rows waiting.
+                        val wait = 25 * minOf(index, 12)
+                        AnimatedVisibility(
+                            appear,
+                            enter = slideInVertically(tween(260, wait, Motion.enter)) { px } + fadeIn(tween(260, wait, Motion.enter)),
                         ) {
-                            if (!p.bare) T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
-                            val serverChecked = option.checked
-                            if (serverChecked != null) {
-                                val checked = pendingChecks[option.number] ?: serverChecked
-                                Sym(
-                                    if (checked) "checkmark.square.fill" else "square",
-                                    IosFont.subheadline,
-                                    if (checked) Theme.Text.primary else Theme.Text.tertiary,
-                                )
-                            }
-                            if (editing == option.number) {
-                                val textColor = Theme.Text.primary
-                                BasicTextField(
-                                    draft,
-                                    { draft = it },
-                                    Modifier.weight(1f).focusRequester(draftFocus).semantics { testTag = "promptDraft" },
-                                    textStyle = IosFont.subheadline.copy(color = textColor),
-                                    cursorBrush = SolidColor(Theme.accent),
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.None,
-                                        imeAction = if (p.submit == null) ImeAction.Send else ImeAction.Done,
-                                    ),
-                                    keyboardActions = KeyboardActions(onSend = { type(draft, index, p) }, onDone = { type(draft, index, p) }),
-                                    decorationBox = { inner ->
-                                        Box {
-                                            if (draft.isEmpty()) {
-                                                T(
-                                                    if (option.label.startsWith("Type something")) "Type something" else option.label,
-                                                    IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1,
-                                                )
+                            val selected = option.selected || chosen == option.number
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .pressable {
+                                        Haptics.selection()
+                                        choose(index, p)
+                                    }
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) Theme.accent.copy(alpha = 0.16f) else Theme.Text.primary.copy(alpha = 0.06f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (!p.bare) T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+                                val serverChecked = option.checked
+                                if (serverChecked != null) {
+                                    val checked = pendingChecks[option.number] ?: serverChecked
+                                    Sym(
+                                        if (checked) "checkmark.square.fill" else "square",
+                                        IosFont.subheadline,
+                                        if (checked) Theme.Text.primary else Theme.Text.tertiary,
+                                    )
+                                }
+                                if (editing == option.number) {
+                                    val textColor = Theme.Text.primary
+                                    BasicTextField(
+                                        draft,
+                                        { draft = it },
+                                        Modifier.weight(1f).focusRequester(draftFocus).semantics { testTag = "promptDraft" },
+                                        textStyle = IosFont.subheadline.copy(color = textColor),
+                                        cursorBrush = SolidColor(Theme.accent),
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.None,
+                                            imeAction = if (p.submit == null) ImeAction.Send else ImeAction.Done,
+                                        ),
+                                        keyboardActions = KeyboardActions(onSend = { type(draft, index, p) }, onDone = { type(draft, index, p) }),
+                                        decorationBox = { inner ->
+                                            Box {
+                                                if (draft.isEmpty()) {
+                                                    T(
+                                                        if (option.label.startsWith("Type something")) "Type something" else option.label,
+                                                        IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1,
+                                                    )
+                                                }
+                                                inner()
                                             }
-                                            inner()
+                                        },
+                                    )
+                                } else {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        T(option.label, IosFont.subheadline, Theme.Text.primary, align = TextAlign.Start)
+                                        option.detail?.let { detail ->
+                                            T(detail, IosFont.caption, Theme.Text.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
                                         }
-                                    },
-                                )
-                            } else {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    T(option.label, IosFont.subheadline, Theme.Text.primary, align = TextAlign.Start)
-                                    option.detail?.let { detail ->
-                                        T(detail, IosFont.caption, Theme.Text.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
                                     }
                                 }
+                                if (editing == option.number) {
+                                    // The keyboard goes, and the choices come back,
+                                    // what was written kept for the row's next tap.
+                                    Box(
+                                        Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                                            .pressable { stopEditing() }
+                                            .semantics { contentDescription = "Hide Keyboard" },
+                                        contentAlignment = Alignment.Center,
+                                    ) { Sym("keyboard.chevron.compact.down", IosFont.footnote.semibold, Theme.Text.secondary) }
+                                }
+                                AnimatedVisibility(
+                                    chosen == option.number,
+                                    enter = scaleIn(Motion.snappy(), initialScale = 0.3f) + fadeIn(Motion.snappy()),
+                                    exit = scaleOut(Motion.snappy(), targetScale = 0.3f) + fadeOut(Motion.snappy()),
+                                ) { Sym("checkmark", IosFont.footnote.bold, Theme.accent) }
                             }
-                            if (editing == option.number) {
-                                // The keyboard goes, and the choices come back,
-                                // what was written kept for the row's next tap.
-                                Box(
-                                    Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
-                                        .pressable { stopEditing() }
-                                        .semantics { contentDescription = "Hide Keyboard" },
-                                    contentAlignment = Alignment.Center,
-                                ) { Sym("keyboard.chevron.compact.down", IosFont.footnote.semibold, Theme.Text.secondary) }
-                            }
-                            AnimatedVisibility(
-                                chosen == option.number,
-                                enter = scaleIn(Motion.snappy(), initialScale = 0.3f) + fadeIn(Motion.snappy()),
-                                exit = scaleOut(Motion.snappy(), targetScale = 0.3f) + fadeOut(Motion.snappy()),
-                            ) { Sym("checkmark", IosFont.footnote.bold, Theme.accent) }
                         }
                     }
                 }
