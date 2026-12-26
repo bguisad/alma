@@ -360,6 +360,9 @@ type hdsCreating struct {
 	pinBottom    bool
 	draft        *hdcDraft
 	ps           *hdcPaneSt
+	// typing is whether the box has the typing, and caret where in it.
+	typing       bool
+	caret        int
 	permMode     string
 	permSaved    string
 	permRestored bool
@@ -508,6 +511,7 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 					if d.text == "" && len(d.atts) == 0 {
 						d.text, d.atts, d.caret = typed, atts, utf8.RuneCountInString(typed)
 					}
+					d.focus = d.focus || here && cr.typing
 					d.err = err.Error()
 					if here {
 						a.artHdGuardNewChat("hd:" + cr.host + ":" + id)
@@ -544,11 +548,19 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 				key := cr.host + ":" + id
 				hdc := a.hdcSt()
 				hdcHistory.Add(key, typed)
+				next := hdc.draft(key)
 				if cr.draft != nil && (cr.draft.text != "" || len(cr.draft.atts) > 0) {
-					next := hdc.draft(key)
 					if next.text == "" && len(next.atts) == 0 {
 						next.text, next.atts, next.caret = cr.draft.text, cr.draft.atts, utf8.RuneCountInString(cr.draft.text)
+						if cr.typing {
+							next.caret = cr.caret
+						}
 					}
+				}
+				if here {
+					// The typing goes on in the chat's box. The ask below is
+					// for a field that has it, and this page's still does.
+					next.focus = next.focus || cr.typing
 				}
 				if prompt != "" && !strings.HasPrefix(strings.TrimSpace(prompt), "/") {
 					cb := a.hdg().chatOf(cr.store.Backend)
@@ -560,6 +572,9 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 						hdc.handedSending = map[string]string{}
 					}
 					hdc.handedSending[key] = pid
+					if here {
+						hdc.handCard(key, cr)
+					}
 				}
 			}
 			if here {
@@ -695,7 +710,8 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 	ui.Column(c.Key("hdc-main")).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
 		a.hdsLazyHeader(c, p, cr, pane)
 		chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
-		rowsL, rowsR, botL, botR := a.hdcColumn(chatCol.LayoutBounds().W)
+		colW, _ := a.paneHdcColWidths(chatCol, nil, chatCol.LayoutBounds().W)
+		rowsL, rowsR, botL, botR := a.hdcColumn(colW)
 		chatCol.Children(func() {
 			if cr.pending == "" {
 				ready := ui.Column(c.Key("hds-wt-ready")).Grow(1).FillWidth().MinHeight(0)
@@ -1074,6 +1090,9 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 			if d.caret >= 0 {
 				ta.SetTextSelection(d.caret, d.caret)
 				d.caret = -1
+			}
+			if cr.typing = ta.Focused(); cr.typing {
+				_, cr.caret = ta.TextSelection()
 			}
 			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
 			a.cmpExpandHeight(c, ta, exp, 44, false)

@@ -655,7 +655,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		card := ui.Column(c.Key("card")).FillWidth()
 		cardR := n1ConcentricRadius(c, card.Bounds(), 14) // concentric with the window's corner
 		card.Radius(cardR)
-		focused := card.FocusWithin()
+		focused := card.FocusWithin() || d.focus
 		bg := p.Background
 		if dark {
 			bg = p.Foreground.Alpha(.04)

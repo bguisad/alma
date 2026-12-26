@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // A message sent to an agent is one thing on screen from the press of Send
@@ -270,4 +271,48 @@ func (ps *hdcPaneSt) takenIn(st *herdr.ChatState) map[string]int {
 		}
 	}
 	return in
+}
+
+// hdcHandedSteps is the steps a new chat's page showed under its first
+// message (hdsLazyCard), as the chat takes over.
+type hdcHandedSteps struct {
+	cr *hdsCreating
+	at time.Time // handed over; then first shown in the chat
+	on bool
+}
+
+func (s *hdcState) handCard(key string, cr *hdsCreating) {
+	if s.handedCard == nil {
+		s.handedCard = map[string]*hdcHandedSteps{}
+	}
+	s.handedCard[key] = &hdcHandedSteps{cr: cr, at: time.Now()}
+}
+
+// hdcHandedCard fades them out where they stood.
+func (a *App) hdcHandedCard(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt) {
+	h := s.handedCard[ps.key]
+	if h == nil {
+		return
+	}
+	now := c.Now()
+	if !h.on && now.Sub(h.at) < time.Second {
+		h.on, h.at = true, now
+	}
+	left := hdcLeaveD - now.Sub(h.at)
+	if !h.on || left <= 0 || h.cr.ps == nil {
+		delete(s.handedCard, ps.key)
+		return
+	}
+	hdcFadeOut(ui.Column(c.Key("hdc-handed-card")).Shrink(0)).Children(func() { a.hdsLazyCard(c, p, h.cr, h.cr.ps.sel.Pane) })
+	c.After(left)
+}
+
+// hdcFadeOut takes e, built from now on only to go, from there to gone.
+func hdcFadeOut(e ui.Element) ui.Element {
+	first := ui.Local(e, hdcExitStKey{}, func() bool { return true })
+	if *first {
+		*first = false
+		e.Jump(hdcExitKey{}, 1)
+	}
+	return e.Opacity(e.AnimateWith(hdcExitKey{}, 0, hdcLeaveD, hdcEaseOut)).IgnoreInput(true)
 }

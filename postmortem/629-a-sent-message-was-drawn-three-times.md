@@ -109,6 +109,26 @@ looked right in the code:
   they still flew. Both phones wait for them to be down before the page changes
   (`SendFlight.down`).
 
+On the desktop the bubble did rise, and then the page jumped under it:
+
+- The new chat's page and the chat's page set their columns apart. A chat's own
+  width is only known from its second frame on (`Element.LayoutBounds` is the
+  frame before's, 0 on the first), so its first frame stood somewhere else and the
+  message hopped sideways and back. The width measured last is kept for it
+  (`paneHdcColWidths`), and both pages ask for theirs in the same place.
+- A chat shorter than its window bobbed. A scroll container's `contentH` is never
+  less than the container, so when the bar over the composer opened, `followEnd`
+  took the smaller window for a shorter content and glided rows that hadn't moved.
+  It follows the rows' own height now (`contentTall`).
+- The composer lost the focus with the page, and what was typed while the chat was
+  being made was cut off in the middle. The draft goes over with its caret, and
+  the field that takes it has the focus from its first frame.
+- The card with the steps was gone from one frame to the next. It fades out over
+  the chat (`hdcHandedCard`).
+
+`TestE2EHdFirstMessage` plays it in a folder, in a worktree and with an agent that
+starts late, typing all the way, and reads every frame.
+
 ## Checks
 
 `TestE2EHdcSendMotion*` plays each case and reads every frame: sent to a

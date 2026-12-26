@@ -283,7 +283,7 @@ func (e *node) followEnd() float64 {
 		*ch, *tail = f.base, f.tailBase
 	}
 	st, h := e.st, float64(e.h)
-	cur := followedRows{seen: true, y: st.scrollY, content: e.contentH, h: h, rows: f.now.rows[:0]}
+	cur := followedRows{seen: true, y: st.scrollY, content: e.contentTall(), h: h, rows: f.now.rows[:0]}
 	content := e.first
 	for content != nil && !content.inFlow() {
 		content = content.next
@@ -358,6 +358,27 @@ func (e *node) followEnd() float64 {
 		}
 	}
 	return ch.value
+}
+
+// contentTall is how tall a scroll container's content is by itself:
+// contentH is never less than the container, and one that fits would seem
+// to have filled it when the container gets shorter.
+func (e *node) contentTall() float64 {
+	if e.contentH > float64(e.h)+0.5 {
+		return e.contentH
+	}
+	end := float32(0)
+	for c := e.first; c != nil; c = c.next {
+		if !c.inFlow() {
+			continue
+		}
+		b := c.y + c.h
+		if m := c.margin[2]; !isAuto(m) {
+			b += m
+		}
+		end = max(end, b)
+	}
+	return float64(end + e.pad[2] + e.border[2])
 }
 
 // sameRow returns where the last row of was that is still there, in now,

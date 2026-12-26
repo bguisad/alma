@@ -637,6 +637,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 							// Leaving, it failed: its words are back in the box.
 							hdcExit(el, k.Leaving, 1, hdcLeaveD, hdcEaseOut)
 						}
+						a.hdcHandedCard(c, p, s, ps)
 						a.hdcQueuedStack(c, p, ps, &st, queued)
 					}
 				})

@@ -282,7 +282,23 @@ func (a *App) paneNoteRestGutter(pane ui.Element, listW, ll, lr, el, er float32)
 // horizontal centering without 1-frame lag) and held row content width
 // (so hdc-rows never re-wraps or disables hdcCull during any sidebar, Lead
 // panel, Artifact panel, or Artifacts dock slide animation).
+//
+// A chat's first frame has no width measured yet: it takes the one the last
+// chat had. Laid out for none, it stood out of its column for that frame,
+// and the first message of a new chat jumped aside and back (postmortem/629).
 func (a *App) paneHdcColWidths(chatCol ui.Element, sel *hdcSel, layoutW float32) (colW, holdContentW float32) {
+	if s := a.hdcSt(); sel == nil || !a.hdcSplitShown(sel.HostID, sel.Pane.ID) {
+		switch {
+		case layoutW > 0:
+			if !a.pc.animating {
+				s.colW, s.colMain = layoutW, a.pc.mainNow
+			}
+		case s.colW > 0:
+			layoutW = max(0, s.colW+a.pc.mainNow-s.colMain)
+		default:
+			layoutW = a.pc.mainNow
+		}
+	}
 	restColW := ui.Local(chatCol, hdcRestWKey{}, func() float32 { return 0 })
 	restGutter := ui.Local(chatCol, paneGutterKey{}, func() float32 { return 0 })
 	colW = layoutW

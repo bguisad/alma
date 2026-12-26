@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -163,6 +164,37 @@ func TestScrollFollowKeepsUpWithItsHeight(t *testing.T) {
 	r.tt.Frame()
 	if y := r.top(t, "h"); !near(y, was, 1) {
 		t.Fatalf("the foot shrank and a row came: %v, want %v", y, was)
+	}
+}
+
+// Rows that leave room in the container stay where they are, however tall
+// it is; once they no longer fit, only what is over goes up.
+func TestScrollFollowLeavesShortRows(t *testing.T) {
+	r := newFollowRig(3) // 220 of 350
+	was := r.top(t, "c")
+	still := func(what string) {
+		t.Helper()
+		for i, y := range append([]float32{r.top(t, "c")}, r.frames(t, "c", 25)...) {
+			if !near(y, was, .5) {
+				t.Fatalf("%s, frame %d: the row at %v, was at %v", what, i, y, was)
+			}
+		}
+	}
+	for _, foot := range []float32{60, 75, 95, 120, 50} { // a bar opening over some frames, and closed
+		r.foot = foot
+		r.tt.Invalidate()
+		r.tt.Frame()
+		still(fmt.Sprintf("foot %v", foot))
+	}
+	r.keys = append(r.keys, "d") // 290 of 350
+	r.tt.Invalidate()
+	r.tt.Frame()
+	still("a row more")
+	r.foot = 130 // 290 of 270: over by 20, and as its height moved it, at once
+	r.tt.Invalidate()
+	r.tt.Frame()
+	if y := r.top(t, "c"); !near(y, was-20, 1) {
+		t.Fatalf("over by 20: the row at %v, was at %v", y, was)
 	}
 }
 
