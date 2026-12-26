@@ -34,12 +34,14 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 	}
 	st, err := os.Stat(ws.Path())
 	if err != nil && errors.Is(err, fs.ErrNotExist) && filepath.IsAbs(ws.Path()) && os.Getenv("ALMA_NODE_GIT_GONE_DIR") != "1" {
-		return ws, &git{cwd: ws.Path(), gone: true}, nil
+		g := &git{cwd: ws.Path(), gone: true}
+		return ws, g, inRepo(w, r, ws, g)
 	}
 	if err != nil || !st.IsDir() {
 		return nil, nil, httpx.DeferBecause(errNotDirWhy)
 	}
-	return ws, &git{cwd: ws.Path()}, nil
+	g := &git{cwd: ws.Path()}
+	return ws, g, inRepo(w, r, ws, g)
 }
 
 // gitReadWorkspace is gitWorkspace for the routes that only run git (status,
@@ -68,7 +70,7 @@ func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *s
 	if s.RemoteCall != nil {
 		g.rfs = &remoteFS{ctx: r.Context(), host: ws.RemoteHostID(), call: s.RemoteCall}
 	}
-	return ws, g, nil
+	return ws, g, inRepo(w, r, ws, g)
 }
 
 // gitFilesWorkspace is gitReadWorkspace for the routes that also read or
@@ -1053,11 +1055,11 @@ func (s *Service) resolveConflict(w http.ResponseWriter, r *http.Request, raw []
 	}
 	// The path comes from the client and the tree from a git checkout
 	// (which can carry symlinks): it must land inside the repository.
-	full, inside, unsure := containedPath(ws.Path(), filePath, false, followAll)
+	full, inside, unsure := containedPath(g.cwd, filePath, false, followAll)
 	if unsure {
 		return errDefer
 	}
-	if !inside || isRoot(ws.Path(), full) {
+	if !inside || isRoot(g.cwd, full) {
 		httpx.Error(w, r, 403, "Access denied: path traversal detected")
 		return nil
 	}

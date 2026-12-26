@@ -26,6 +26,10 @@ type Client struct {
 	// big reads are revalidated (revalidate.go).
 	Remote bool
 
+	// repo is the repository inside a workspace its git calls are for
+	// (InRepo), "" for the workspace folder.
+	repo string
+
 	reval *revalidateCache // shared by copies of the Client (y1.go)
 }
 
@@ -87,6 +91,7 @@ func (c *Client) doReq(ctx context.Context, method, path string, body, out any, 
 	if c == nil {
 		return fmt.Errorf("alma api: not connected (%s %s)", method, path)
 	}
+	path = c.inRepoPath(path)
 	var rd io.Reader
 	ctype := "application/json"
 	if rb, ok := body.(rawBody); ok {
