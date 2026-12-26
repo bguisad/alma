@@ -1,4 +1,4 @@
-# 644: The page jumped down while scrolling up an agent's chat (iOS)
+# 645: The page jumped down while scrolling up an agent's chat (iOS)
 
 2026-12-27 · seen in a screen recording from an unfolded iPhone Duo · agent chats and Alma's own chats
 

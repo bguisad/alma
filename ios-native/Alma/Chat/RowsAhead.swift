@@ -466,7 +466,7 @@ final class BuiltRowView: UIView, UIContentView {
     /// page, and it stays there. What it is laid out in counts only once it
     /// was measured there: until then it is as high as the page, and one in
     /// another cell as high as the list took it to be. The list moved the
-    /// page by the difference, under the finger (PM-644).
+    /// page by the difference, under the finger (PM-645).
     override func systemLayoutSizeFitting(_ target: CGSize, withHorizontalFittingPriority h: UILayoutPriority, verticalFittingPriority v: UILayoutPriority) -> CGSize {
         let row = shown.row, content = row.content
         if content.superview is RowRoom, row.isMeasured, content.bounds.width == target.width, content.bounds.height > 0 { return content.bounds.size }
